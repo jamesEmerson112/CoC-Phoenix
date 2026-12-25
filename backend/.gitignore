@@ -3,3 +3,7 @@
 *.pdb
 # `cargo run --bin gen-seed <path>` dumps; the JSON is the source of truth.
 /content/*.sql
+# Stories and pictures that must not be committed, such as a published scenario typed up for
+# one's own table. Only the note that explains the folder is tracked.
+/private/*
+!/private/README.md

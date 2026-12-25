@@ -17,7 +17,7 @@ A Call of Cthulhu 7th Edition tracker — backend-first, free hosted web app. Cu
 
 - `docs/context/` — 16 research docs on CoC 7e rules, prior art, and licensing, written for
   backend design. `00-INDEX.md` is the annotated index; `90-backend-implications.md` is the
-  synthesis (candidate entities, derived-value formulas, state machines, 127 open questions) and
+  synthesis (candidate entities, derived-value formulas, state machines, 155 open questions) and
   the starting point for any backend design work. Rules docs are `10`–`19`, environment `20`–`21`,
   runtime layer the two `30`s.
 - `docs/design/` — numbered design specs. `01-signup-wizard-spec.md` is the signup flow +
@@ -26,6 +26,13 @@ A Call of Cthulhu 7th Edition tracker — backend-first, free hosted web app. Cu
 - `prototype/` — throwaway, browser-only build of the signup wizard (2026-11-10, user-requested):
   the backend's pure rules modules compiled to WebAssembly plus a phone-sized UI. Not the real
   front end. `prototype/README.md` covers building it and what must be kept in sync by hand.
+- `backend/web/`, `backend/src/scenario.rs`, `backend/src/table.rs`, `backend/src/routes/table.rs`
+  — the **play table slice** (2026-12-24, user-requested): the Keeper's desktop screen at
+  `/keeper`, the player's phone view at `/play`, the story file compiler, picture slots, music
+  and sound slots, story stages described through the five senses, and the Keeper's notes, for
+  a table on one local network. `docs/design/15-play-table-slice.md`
+  covers running it, filling a campaign in, and how it differs from specs `04` to `07`.
+- `backend/private/` — ignored by git. Story files and pictures that must not be committed.
 
 ## Decisions already made (don't re-litigate)
 
@@ -38,6 +45,11 @@ A Call of Cthulhu 7th Edition tracker — backend-first, free hosted web app. Cu
 - Dice: server rolls by default, manual "rolled at home" entry supported
   (`diceSource: server | declared`); unlimited rerolls at creation.
 - Jack of All Trades career carries a +10 Luck perk — an explicit, toggleable house rule.
+- Art direction is **Style A** (1-bit pixel, two colours, DotGothic16, window panels) from the
+  owner's "Investigator Sheet Style Studies" design artifact, for the investigator sheet and the
+  Keeper's screens (decided 2026-12-24; `docs/design/02-feature-roadmap.md` §5.2). The wizard
+  boards in those studies are A × B, which adds one red. Look at the owner's artifacts before
+  drawing or describing any interface.
 
 ## Working rules
 
@@ -54,6 +66,18 @@ A Call of Cthulhu 7th Edition tracker — backend-first, free hosted web app. Cu
   - **No auth**: `characters.owner_id` is always NULL — any client can read/patch/finalize any
     character by UUID. Do not expose publicly as-is.
   - CORS is `permissive()` — local development only.
+- The play table slice was written by Claude on 2026-12-24, because the owner asked to see the
+  Keeper's view, the phone view, the picture, music and sound placeholders and the story format
+  running that day. Like the signup backend and the prototype, it is an explicit exception to
+  the rule above.
+  **209 tests green** with it. Its gaps, deliberate for this pass: no accounts (a phone is
+  trusted by the investigator id it holds, and the Keeper by one shared key), polling every two
+  seconds in place of a live stream, and no undo. It is for a home network only.
+- **When the owner asks for a campaign to be filled in** (said on 2026-12-24: "I will ask you to
+  fill in the gaps for me"): the owner pastes a story, and Claude writes it in the format of
+  `docs/design/03-scenario-format.md`, imports it with `bash backend/tools/table.sh`, and reads back
+  what is still missing. A story taken from a published scenario goes in `backend/private/` and
+  the database only, never in a tracked file.
 
 - **IP safety is a hard constraint.** Never copy Chaosium text, tables, art, or stat blocks into
   this repo — docs and content are always written in our own words with our own numbers. Test

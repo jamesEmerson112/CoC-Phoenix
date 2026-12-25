@@ -1,0 +1,39 @@
+Low Water at Carrow Rock (my notes, rough)
+
+Carrow Rock is a small tidal island with an automated lighthouse. A heritage trust keeps one
+volunteer warden out there, a retired radio operator called Edda Marsh. She stopped answering the
+radio three days ago. The trust asks the investigators to walk out at low tide and check on her.
+What is really going on: something under the rock has been answering her radio at night and she
+has been writing down what it says. She went down to the sea door to hear it better.
+
+They start on the causeway at 2pm. The causeway floods at 6pm, so if they dawdle they are stuck
+overnight. Play gull noise and wind the whole time.
+
+First they reach the boathouse. The trust's boat is gone but the trailer is still there. If they
+look around (Spot Hidden, or Track would also do) they find drag marks going up to the cottage,
+not down to the water. From the boathouse they can go to the cottage or straight up to the tower.
+
+The cottage: kettle still warm-ish? No, cold. Radio set is on, hissing. Her logbook is open on
+the table. I want to hand the players the last page as a handout: "Tuesday. It knows my call
+sign. Wednesday. It asked me to open the door. Thursday. I am going to listen from closer."
+Reading the whole logbook costs sanity 0/1D3. There's a brass key on a hook, they need it for the
+sea door later. Library Use or Electronics on the radio shows it has been transmitting on a
+frequency the trust doesn't use. From the cottage they can go to the tower or down the cellar
+steps.
+
+The tower: a long climb. The lamp is turning the wrong way. From the gallery, if they pass Spot
+Hidden (hard) they see a shape under the water circling the rock, sanity 1/1D4. If they fail
+they just see the tide coming in fast. Back down to the cottage.
+
+The cellar steps lead to the sea door. It is locked, they need the brass key, or Locksmith, or
+STR to force it (noisy). Behind it is the sea cave. Edda is there, alive, sitting at the water's
+edge with her handheld radio, answering it. Sanity 1/1D6 when the thing in the water answers
+back. Persuade to get her to come away. If they win she comes and they can make the causeway
+(ending: Edda comes home). If they lose she walks into the water (ending: the door stays open).
+If they took too long anywhere, the causeway is gone and they spend the night on the rock with
+the radio hissing (ending: high water).
+
+Music: something low and droning for the island, a second track for the cave. Sounds: radio
+hiss, the sea door grinding, a voice on the radio.
+Pictures I'd want: Edda, the island from the shore, the boathouse, the cottage, the lamp room,
+the sea door, the cave, the logbook, the brass key.

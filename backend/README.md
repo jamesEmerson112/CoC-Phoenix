@@ -47,6 +47,21 @@ database-backed test in `tests/db_lifecycle.rs` skips itself unless `DATABASE_UR
 
 ---
 
+## The play table
+
+The same server also runs a first slice of the play table: the Keeper's screen at `/keeper`, the
+player's phone view at `/play`, story files, picture slots, and music and sound slots.
+
+```bash
+KEEPER_KEY=choose-a-key bash tools/run-table.sh
+```
+
+`docs/design/15-play-table-slice.md` covers running it and filling a campaign in. Its code is
+`src/scenario.rs`, `src/table.rs`, `src/routes/table.rs`, `src/routes/pages.rs`, `web/`, and
+migrations `0004_table_slice.sql` and `0005_table_notes.sql`.
+
+---
+
 ## Layout
 
 ```

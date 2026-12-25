@@ -62,11 +62,26 @@ async fn run() -> Result<(), String> {
         "content pack loaded"
     );
 
-    let app = routes::router(AppState::new(pool, catalog));
     let listener = tokio::net::TcpListener::bind(&config.bind)
         .await
         .map_err(|e| format!("could not bind {}: {e}", config.bind))?;
-    tracing::info!("listening on http://{}", config.bind);
+    let local = listener.local_addr().map_err(|e| e.to_string())?;
+    let port = local.port();
+    let mut state = AppState::new(pool, catalog);
+    state.open_to_network = !local.ip().is_loopback();
+    let keeper_key = state.keeper_key.clone();
+    let app = routes::router(state);
+    tracing::info!("listening on http://{local}");
+    tracing::info!("Keeper's screen: http://localhost:{port}/keeper?key={keeper_key}");
+    if local.ip().is_loopback() {
+        tracing::info!(
+            "players' phones: none can connect, because BIND_ADDR is this computer only. \
+             Set BIND_ADDR=0.0.0.0:{port} to let phones on the local network in."
+        );
+    } else {
+        let host = routes::table::lan_address().unwrap_or_else(|| "<this computer's address>".to_string());
+        tracing::info!("players' phones: http://{host}:{port}/play");
+    }
 
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())

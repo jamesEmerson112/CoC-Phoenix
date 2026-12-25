@@ -23,24 +23,37 @@ pub mod extract;
 pub mod model;
 pub mod projection;
 pub mod routes;
+pub mod scenario;
 pub mod seed;
+pub mod table;
 
 use content::Catalog;
 use sqlx::PgPool;
 use std::sync::Arc;
 
-/// Shared handler state: the connection pool and the immutable content catalogue.
+/// Shared handler state: the connection pool, the immutable content catalogue, the key that
+/// guards the Keeper's routes of the play table, and whether the server listens beyond this
+/// computer, which decides whether the Keeper's screen shows an address for phones.
 #[derive(Clone)]
 pub struct AppState {
     pub pool: PgPool,
     pub catalog: Arc<Catalog>,
+    pub keeper_key: Arc<str>,
+    pub open_to_network: bool,
 }
 
 impl AppState {
     pub fn new(pool: PgPool, catalog: Catalog) -> AppState {
+        // The key comes from KEEPER_KEY. Without one, a random key is made for this run.
+        let keeper_key = std::env::var("KEEPER_KEY")
+            .ok()
+            .filter(|key| !key.trim().is_empty())
+            .unwrap_or_else(table::random_key);
         AppState {
             pool,
             catalog: Arc::new(catalog),
+            keeper_key: keeper_key.into(),
+            open_to_network: false,
         }
     }
 }

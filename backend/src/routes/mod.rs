@@ -2,6 +2,8 @@
 
 pub mod characters;
 pub mod content;
+pub mod pages;
+pub mod table;
 
 use crate::AppState;
 use axum::routing::{get, post};
@@ -23,6 +25,8 @@ pub fn router(state: AppState) -> Router {
         .route("/content/careers", get(content::list_careers))
         .route("/content/hobbies", get(content::list_hobbies))
         .route("/content/skills", get(content::list_skills))
+        .nest("/table", table::router())
+        .merge(pages::router())
         .layer(TraceLayer::new_for_http())
         .layer(CorsLayer::permissive())
         .with_state(state)

@@ -1,2 +1,8 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# sqlx stores a checksum of each migration file, so their bytes must be the same on every machine.
+backend/migrations/*.sql text eol=lf
+
+# Bash stops on a script with Windows line endings, so the shell scripts keep Unix ones.
+*.sh text eol=lf
