@@ -180,6 +180,10 @@ The format is in `03-scenario-format.md`. The lines that make slots are in its ย
 
 `backend/content/example_story.md` is a complete invented story that uses every kind of line.
 
+`backend/content/kashima-phase-1.md` is the owner's own story, The Kashima Experiment, in three
+stages and 111 nodes. On a new computer, `bash tools/table.sh load "The Kashima Experiment"
+content/kashima-phase-1.md` makes a campaign and imports it in one step.
+
 `backend/content/example_notes_carrow_rock.txt` and `example_story_carrow_rock.md` are a worked
 conversion, also invented: a page of rough notes of the sort a Keeper might paste, and the story
 file made from it. The notes asked for four things the format cannot say yet. `03` ยง6 lists them,

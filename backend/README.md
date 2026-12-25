@@ -56,6 +56,16 @@ player's phone view at `/play`, story files, picture slots, and music and sound 
 KEEPER_KEY=choose-a-key bash tools/run-table.sh
 ```
 
+On a computer that has never run it, start the server as above, then load a story from a second
+terminal. This makes the campaign and imports the three-stage story in `content/`:
+
+```bash
+KEEPER_KEY=choose-a-key bash tools/table.sh load "The Kashima Experiment" content/kashima-phase-1.md
+```
+
+Then open `http://localhost:8080/keeper?key=choose-a-key`. Pictures, sound links and notes live
+in the database, so they do not travel with the repository.
+
 `docs/design/15-play-table-slice.md` covers running it and filling a campaign in. Its code is
 `src/scenario.rs`, `src/table.rs`, `src/routes/table.rs`, `src/routes/pages.rs`, `web/`, and
 migrations `0004_table_slice.sql` and `0005_table_notes.sql`.

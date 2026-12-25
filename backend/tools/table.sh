@@ -5,6 +5,7 @@
 # - campaigns: list the campaigns with their ids and join codes
 # - new NAME: create a campaign
 # - story CAMPAIGN FILE: import a story file
+# - load NAME FILE: create a campaign and import a story file into it, in one step
 # - picture CAMPAIGN KIND NAME FILE: file a picture as a character, a location or an item
 # - sound CAMPAIGN KIND NAME [LINK]: make a music or sound slot, or set its link
 # - gaps CAMPAIGN: list what the campaign is still missing
@@ -37,6 +38,15 @@ main() {
       call PUT "/table/campaigns/$1/story" -H 'content-type: text/plain; charset=utf-8' \
         --data-binary "@$2"
       ;;
+    load)
+      need 2 "$#" "load NAME FILE"
+      local made
+      made="$(call POST /table/campaigns -H 'content-type: application/json' \
+        --data "{\"name\":\"$(json_text "$1")\"}")"
+      echo "$made"
+      call PUT "/table/campaigns/$(printf '%s' "$made" | cut -d '"' -f 4)/story" \
+        -H 'content-type: text/plain; charset=utf-8' --data-binary "@$2"
+      ;;
     picture)
       need 4 "$#" "picture CAMPAIGN character|location|item NAME FILE"
       call PUT "/table/campaigns/$1/pictures/$2/$(slug "$3")/file?name=$(url_text "$3")" \
@@ -67,7 +77,7 @@ main() {
         --data-binary "@$2"
       ;;
     *)
-      sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
       exit 1
       ;;
   esac
