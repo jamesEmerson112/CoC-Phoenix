@@ -873,3 +873,113 @@ decision · **[legal]** needs a licence or IP decision.
      paginated differently, so book-pointer strings and any page references surfaced in the UI
      need a printing/edition field, and our own page citations need to commit to one of
      them. *[legal]*
+
+### Roadmap and scenario format
+
+Added 2026-12-24 with `docs/design/02-feature-roadmap.md` and `docs/design/03-scenario-format.md`.
+
+128. **How does a player prove who they are?** A username and password, an emailed sign-in link,
+     or a join link plus a short PIN for a single group of friends. Email needs a mail provider
+     and stores an address; a PIN is the least friction and the weakest. Recommendation: username
+     and password, with a guest account that owns the draft and registers later (question 137).
+     *[product]*
+129. **Can one investigator be in more than one campaign at a time?** Current HP, Sanity and Luck
+     belong to play, so a second campaign needs either a second copy of the play state or a rule
+     that an investigator is in one campaign at a time. Related to question 108. *[product]*
+130. **A lightweight play log or the full event-sourced model?** The roadmap proposes an
+     append-only `play_events` table plus a current-state row, and leaves out replay, snapshots
+     and per-stream sequence numbers. Confirm that this is acceptable for a single in-person
+     table. Related to question 101. *[product]*
+131. **Which front-end stack?** Leptos, server-rendered HTML with a little JavaScript, or a
+     TypeScript single-page app. The phone sheet is the first feature that needs the answer.
+     *[product]*
+132. **Are investigator portraits in scope, and what is the art direction?** The art direction
+     was decided by the owner on 2026-12-24: Style A, the 1-bit pixel style in the owner's
+     "Investigator Sheet Style Studies" design artifact, for the investigator sheet and the
+     Keeper's screens (`02-feature-roadmap.md` §5.2). Two parts are still open. The signup spec
+     lists portrait upload as out of scope, while the style studies draw a portrait in code. It is
+     not recorded whether images made with an AI image generator are acceptable: Chaosium bars
+     them from its community content programmes (`21-licensing-and-ip.md` §7), and that document
+     does not say what the Fan Material Policy holds. Any artwork must be original and must not
+     imitate Chaosium's art style or page design. *[product]* *[legal]*
+133. **Is the combat tracker in the plan?** It was proposed and neither accepted nor declined. It
+     would share its turn order with the chase tracker. *[product]*
+134. **Scenario node ids: from the heading text, or written out?** Ids made from the heading keep
+     files short and make links work in any Markdown viewer, but renaming a heading breaks every
+     link to it. The compiler reports those breaks. *[product]*
+135. **Does the first version of the scenario format track state?** Items carried and facts
+     learned make exits conditional, which the plain graph cannot express. *[product]*
+136. **Does entering a scenario node open a `Scene` record?** Or is the current node only a
+     pointer on the campaign until the game clock and presence tracking exist? *[product]*
+
+### Choices made in the feature specs
+
+Added 2026-12-24. Each of these is a default that a spec in `docs/design/` chose so that the
+design could be written down. None has been confirmed.
+
+137. **When must a guest register?** `04-accounts-and-ownership.md` lets a guest build and
+     finalize an investigator and requires an account to join a campaign or share a sheet. The
+     stricter alternative is to require an account at finalize. *[product]*
+138. **Is an operator-run password reset enough?** With no email address stored, a forgotten
+     password is fixed by whoever runs the server. That only works while the operator knows every
+     player. *[product]*
+139. **What do players see of each other's investigators?** `05-campaign-room.md` shows a name
+     card only: name, pronouns and career. Tables that share sheets openly would want more.
+     *[product]*
+140. **Is the outcome of every roll shown to the whole room?** `07-roll-recording.md` sends the
+     level and success of a roll to everyone and keeps the number and the rating with the roller
+     and the Keeper. Sanity rolls are the exception and stay private. *[product]*
+141. **Is "the most recent roll" the right window for spending Luck?** `07-roll-recording.md` uses
+     it in place of a freeze step. It refuses a spend once the same investigator has rolled
+     again. Related to questions 8 and 100. *[product]*
+142. **Do rolls a player makes unasked earn an improvement mark?** The rules want the roll to
+     have been called for. At one table the Keeper calls for rolls out loud, so
+     `09-skill-improvement.md` lets any successful skill roll earn the mark and gives the Keeper
+     a way to clear it. *[rules]* *[product]*
+143. **Do wounds and Sanity follow an investigator between campaigns?** `06-live-sheet-and-play-state.md`
+     keys the play state by investigator, so they do. Depends on question 129. *[product]*
+144. **Is undoing only the latest change enough?** `06-live-sheet-and-play-state.md` lets the
+     Keeper void an event only when no later event changed the same numbers or conditions of
+     that investigator, and offers a correction for anything older. Related to question 102.
+     *[product]*
+145. **Are chase extras enough, or are full non-player characters needed first?**
+     `10-chase-tracker.md` gives an extra a name, a MOV, a DEX and one rating, and nothing
+     else. Related to question 62. *[product]*
+146. **Should a phone queue actions while offline?** `06-live-sheet-and-play-state.md` says no:
+     the screen shows that it is offline and disables actions. *[product]*
+147. **Can Luck be spent to bring a roll down to exactly 01?** Two research docs disagree.
+     `11-dice-and-skill-rolls.md` §12 says the spend is rejected. `16-luck-magic-mp.md` §3.3
+     says it is allowed and counts as an extreme success, never a critical.
+     `07-roll-recording.md` §2 follows the second. Related to question 2. *[rules]*
+148. **Does a chase roll wait for the player before it takes effect?** Luck is spent after the
+     result is seen, so `10-chase-tracker.md` §5 records an obstacle roll in one step and
+     applies it in a second, and reads the speed roll only when the chase starts. The simpler
+     alternative is to forbid Luck on chase rolls. *[product]*
+149. **Is a chase's starting gap measured from the lead pursuer or the slowest?**
+     `17-chases.md` §5 says the lead pursuer in its prose and the slowest in its formula. With
+     pursuers two or more MOV apart, the formula can start a pursuer level with the quarry.
+     `10-chase-tracker.md` §4 follows the formula. *[rules]*
+150. **Where does the Cthulhu Mythos skill live?** The creation catalogue must not contain it:
+     `01-signup-wizard-spec.md` §5 says so and a spec-suite test enforces it.
+     `09-skill-improvement.md` §3.4 makes it a play-only skill with a reserved id, whose value is
+     the sum of its growth rows. The alternative is a second list in the content pack for
+     skills that exist only in play. *[product]*
+151. **Who goes first when two chase participants have the same DEX?** `17-chases.md` §6
+     breaks the tie by the higher relevant combat skill. `10-chase-tracker.md` §4 leaves it to
+     the Keeper, because an extra has no skills and the app cannot tell which of an
+     investigator's combat skills is the relevant one. *[rules]*
+152. **How does a story file say that a node can be reached from anywhere?** A flood, an alarm
+     or a deadline moves the table to a node from wherever it is. `03-scenario-format.md` has no
+     line for that, so such a node has no exit leading to it and the compiler warns that it
+     cannot be reached. One answer is a keyword line. Another is to treat a link in the story's
+     opening notes as an exit from every node. Found by converting a second story on 2026-12-24.
+     Related to question 135. *[product]*
+153. **Can a Sanity check hang from a roll result?** In `03-scenario-format.md` a Sanity line
+     belongs to a node. A loss that follows only a passed or a failed roll is written into the
+     result's text today. *[product]*
+154. **Does a story need a clock?** Story notes often give an action a cost in time and an
+     event a time of day. Nothing in the format or the play table counts time. *[product]*
+155. **Should a read-aloud passage be able to carry a name?** The play table sends each passage
+     to the phones on its own, which is enough for a letter or a page of a diary. The phone
+     shows it with no heading, because a node's title is written for the Keeper and can give
+     the story away. *[product]*
