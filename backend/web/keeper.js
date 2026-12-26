@@ -1,7 +1,7 @@
 /**
  * The Keeper's desktop view: the story map, the current node, the five senses of its stage,
- * the table of investigators, picture slots, music and sound slots, the Keeper's notes, and
- * the feed.
+ * the table of investigators, picture slots, music, ambience and effect slots, the Keeper's
+ * notes, and the feed.
  *
  * Contents:
  * - start, onKey, poll, render: the page's loop and its keys
@@ -10,6 +10,8 @@
  * - renderLobby: choosing or creating a campaign
  * - renderMap, renderNode, renderSenses, renderTable, renderPictures, renderSounds, renderShown,
  *   renderNotes, renderFeed: one function for each window
+ * - sceneHtml, scenePlan, setScene, followScene: setting the current node's scene in one click
+ * - renderMixer, channelRow, onVolume: the window that shows what is playing
  * - currentPlace: the current node and the stage it is under
  * - notesHtml: Keeper notes as paragraphs and small headings
  * - mapGroups, layoutStage, drawStageMap, mapBox, arrowTo: one stage of the story as a diagram
@@ -19,6 +21,8 @@
  * - centreMap: keeping the current node in view
  * - act: every button's action, by name
  * - uploadPicture, playCue: filling a picture slot or a note, and playing a sound slot
+ * - startVideo, startAudio, onPlayerMessage, isPlaying, resumeChannel, failChannel, endChannel,
+ *   stopChannel, closePlayer, setLevel, tellYoutube, postToYoutube: the three sound channels
  * - onPaste, keepWords, keepNote: keeping a pasted or dropped picture, link or piece of text
  * - onDragStart, onDragOver, onDragLeave, onDrop, endDrag: dragging and dropping
  * - dropPlan, windowPlan: what a drop would do where the pointer is
@@ -26,19 +30,21 @@
  *   a drop
  * - sureToReplace, markDrop, carried, droppedWords, inField: helpers of the drops
  * - readLayout, moveWindow, movedLayout, placeWindows: where the Keeper put the windows
- * - readFolded: the windows the Keeper folded
+ * - readFolded, readVolumes: the windows the Keeper folded, and each channel's volume
  * - openEditor, importStory, labelEditor: the story file editor
  * - openGaps: the list of what the campaign is still missing
  */
 
 /**
  * Description: The names under which the browser keeps the key, the open campaign, the folded
- * windows and the places of the windows.
+ * windows, the places of the windows, the channels' volumes and the AUTO switch.
  */
 const SAVED_KEY = 'phoenix.keeperKey';
 const SAVED_CAMPAIGN = 'phoenix.campaign';
 const SAVED_FOLDED = 'phoenix.folded';
 const SAVED_LAYOUT = 'phoenix.layout';
+const SAVED_VOLUMES = 'phoenix.volumes';
+const SAVED_AUTO_SCENE = 'phoenix.autoScene';
 
 /** Description: How often the page asks the server for the campaign, in milliseconds. */
 const POLL_MS = 2000;
@@ -56,6 +62,23 @@ const WINDOWS = ['map', 'table', 'notes', 'node', 'senses', 'pictures', 'sounds'
 /** Description: The windows of each of the three columns, top to bottom, until the Keeper moves one. */
 const DEFAULT_LAYOUT = [['node', 'pictures'], ['map', 'table', 'notes'], ['shown', 'senses', 'sounds', 'feed']];
 
+/** Description: The three sound channels, each a sound slot's kind with its name on the screen. */
+const CHANNELS = [['music', 'MUSIC'], ['ambience', 'AMBIENCE'], ['sound', 'EFFECTS']];
+
+/** Description: Each channel's volume, from 0 to 100, until the Keeper changes it. */
+const DEFAULT_VOLUMES = { music: 70, ambience: 50, sound: 80 };
+
+/** Description: How long a cue takes to fade out, and the time between two steps of the fade, in milliseconds. */
+const FADE_MS = 1000;
+const FADE_STEP_MS = 50;
+
+/** Description: The address YouTube's embedded player is loaded from and sends its messages from. */
+const YOUTUBE = 'https://www.youtube.com';
+
+/** Description: The time between two greetings to a YouTube player, in milliseconds, and how many are sent. */
+const GREET_MS = 250;
+const GREET_TRIES = 40;
+
 /** Description: The data type that marks a drag which began on this page. */
 const DRAG_TYPE = 'application/x-phoenix';
 
@@ -63,7 +86,7 @@ const DRAG_TYPE = 'application/x-phoenix';
 const SENSE_ROWS = [['sight', 'SEE'], ['hearing', 'HEAR'], ['smell', 'SMELL'], ['touch', 'FEEL'], ['taste', 'TASTE']];
 
 /** Description: The actions that change only this page, so they redraw without asking the server. */
-const LOCAL_ACTS = ['step', 'arm', 'stage', 'fold', 'resetlayout'];
+const LOCAL_ACTS = ['step', 'arm', 'stage', 'fold', 'resetlayout', 'playcue', 'stopcue', 'autoscene'];
 
 /** Description: The actions that ask for a second click before they throw something away. */
 const SURE_ACTS = ['delnote', 'clearpic', 'example', 'closeeditor'];
@@ -122,7 +145,14 @@ const FAINT = '#55524b';
  * - message, messageSeen, messageAt: the taskbar's message, the message being timed, and when
  *   its time began.
  * - mapStage: the stage tab the Keeper picked, or null while the map follows the table.
- * - folded: the windows that are folded, by name.
+ * - folded: the windows that are folded, by name. The window that shows what is playing is players.
+ * - channels: the player on each channel, by the sound slot's kind. A silent channel has none.
+ *   A player holds its slot's kind, key, name and link, its element, its audio or frame, its
+ *   volume, whether YouTube has answered and has begun, whether it failed, what the row says
+ *   about that, and its two timers.
+ * - volumes: each channel's volume, from 0 to 100.
+ * - autoScene: true while moving the table to a node sets that node's scene.
+ * - sceneNode: the node the table was on at the last reply, or null when a campaign opens.
  * - pollTurn, pollApplied: the number of the last request sent, and of the last reply drawn.
  * - offline: true while the server is not answering.
  */
@@ -147,6 +177,10 @@ const state = {
   messageAt: 0,
   mapStage: null,
   folded: readFolded(),
+  channels: {},
+  volumes: readVolumes(),
+  autoScene: localStorage.getItem(SAVED_AUTO_SCENE) === '1',
+  sceneNode: null,
   pollTurn: 0,
   pollApplied: 0,
   offline: false,
@@ -186,6 +220,8 @@ function start() {
   });
   document.addEventListener('keydown', onKey);
   document.addEventListener('paste', onPaste);
+  document.addEventListener('input', onVolume);
+  window.addEventListener('message', onPlayerMessage);
   document.addEventListener('dragstart', onDragStart);
   document.addEventListener('dragover', onDragOver);
   document.addEventListener('dragleave', onDragLeave);
@@ -258,6 +294,7 @@ async function poll() {
     state.message = '';
   }
   render();
+  followScene();
 }
 
 /**
@@ -280,6 +317,7 @@ function render() {
     app.innerHTML = `<div class="area">${columns.join('')}</div>`;
     state.drawn = {};
   }
+  renderMixer();
   const html = {
     map: renderMap(), sounds: renderSounds(), node: renderNode(), senses: renderSenses(), pictures: renderPictures(),
     table: renderTable(), notes: renderNotes(), shown: renderShown(), feed: renderFeed(),
@@ -889,6 +927,7 @@ function renderNode() {
   const stage = (story.stages || []).find(item => item.id === node.stageId);
   if (stage) html += `<span class="pill">${esc(stage.title.toUpperCase())}</span>`;
 
+  html += sceneHtml();
   if (node.readAloud.length) html += '<div class="sec" style="margin-top:10px">READ ALOUD</div>';
   node.readAloud.forEach((text, index) => {
     html += `<div class="ra pre" draggable="true" data-drag="text">${esc(text)}</div><button data-act="send" data-index="${index}">SEND TO THE PLAYERS' PHONES</button>`;
@@ -920,6 +959,121 @@ function renderNode() {
       + from.map(other => `<button class="quiet" data-act="go" data-node="${esc(other.id)}">${esc(other.title)}</button>`).join('') + '</div>';
   }
   return win('NODE · ' + esc(node.title.toUpperCase()), html);
+}
+
+/**
+ * Description: Draws the SET THE SCENE button, the AUTO switch, and a line that says what the
+ * button will do for the current node. A part that is missing stands in a dashed box.
+ * Inputs: none.
+ * Outputs: the HTML, for the top of the NODE window.
+ */
+function sceneHtml() {
+  const plan = scenePlan();
+  const usable = plan.some(part => part.status !== 'missing');
+  const line = plan.map(part => part.status === 'missing'
+    ? `<span class="miss">${esc(part.says)}</span>`
+    : `<span>${esc(part.says)}</span>`).join(' ');
+  const hint = 'When AUTO is on, moving the table to a node sets that node\'s scene without a click.';
+  return `<div class="row scene"><button class="primary grow" data-act="scene" ${usable ? '' : 'disabled'}>SET THE SCENE</button>`
+    + `<button class="${state.autoScene ? 'on' : ''}" data-act="autoscene" aria-pressed="${state.autoScene}" title="${esc(hint)}">AUTO ${state.autoScene ? 'ON' : 'OFF'}</button></div>`
+    + `<div class="sub sceneplan">${line}</div>`;
+}
+
+/**
+ * Description: Works out what setting the scene would do for the current node, from the music,
+ * the ambience and the location the server chose for it.
+ * Inputs: none.
+ * Outputs: one entry each for the music, the ambience and the location, with:
+ * - kind, slug, name: the slot, with an empty slug and name when the story names none.
+ * - status: ready, already when it is playing or shown now, or missing.
+ * - why: what is missing, or an empty string.
+ * - says: a sentence for the line under the button.
+ * - pictureId: the location's picture slot, when there is one.
+ */
+function scenePlan() {
+  const scene = state.snap.scene || {};
+  const shown = state.snap.campaign.shown;
+  return ['music', 'ambience', 'location'].map(kind => {
+    const named = scene[kind];
+    if (!named) return { kind, slug: '', name: '', status: 'missing', why: 'none named', says: `No ${kind} is named.` };
+    const part = { kind, slug: named.slug, name: named.name };
+    const label = `${kind} ${named.name}`;
+    const found = (kind === 'location' ? state.snap.pictures : state.snap.sounds)
+      .find(slot => slot.kind === kind && slot.slug === named.slug);
+    const filled = found && (kind === 'location' ? found.filled : isWebLink(found.url));
+    if (!filled) {
+      const why = kind === 'location' ? 'no picture yet' : 'no link yet';
+      return { ...part, status: 'missing', why, says: `The ${label} has ${why}.` };
+    }
+    const already = kind === 'location'
+      ? Boolean(shown && shown.kind === 'picture' && shown.pictureId === found.id)
+      : isPlaying(found);
+    const does = kind === 'location' ? 'Shows' : 'Plays';
+    const done = kind === 'location' ? 'on the phones' : 'playing';
+    return {
+      ...part,
+      status: already ? 'already' : 'ready',
+      why: '',
+      says: already ? `The ${label} is already ${done}.` : `${does} the ${label}.`,
+      pictureId: kind === 'location' ? found.id : null,
+    };
+  });
+}
+
+/**
+ * Description: Sets the current node's scene: plays its music and its ambience, and shows its
+ * location picture on every phone. The taskbar then says what was set and what was skipped.
+ * Inputs: none.
+ * Outputs: none.
+ * Constraints: a cue that is already playing is not started again, and a picture that is
+ * already on the phones is not sent again. A part that is missing leaves its channel, or the
+ * phones, as they are.
+ */
+async function setScene() {
+  const base = `/table/campaigns/${state.campaignId}`;
+  const set = [], kept = [], skipped = [];
+  for (const part of scenePlan()) {
+    const label = part.name ? `${part.kind} ${part.name}` : part.kind;
+    if (part.status === 'missing') {
+      skipped.push(`${label} (${part.why})`);
+    } else if (part.status === 'already') {
+      kept.push(label);
+      if (part.kind !== 'location') resumeChannel(state.channels[part.kind]);
+    } else if (part.kind !== 'location') {
+      playCue(`${part.kind}/${part.slug}`);
+      set.push(label);
+    } else {
+      try {
+        await api('POST', `${base}/show`, { kind: 'picture', pictureId: part.pictureId });
+        set.push(label);
+      } catch (error) {
+        skipped.push(`${label} (${error.message})`);
+      }
+    }
+  }
+  state.message = [
+    set.length ? `Scene set: ${set.join(', ')}.` : 'Nothing new to set.',
+    kept.length ? `Already on: ${kept.join(', ')}.` : '',
+    skipped.length ? `Skipped: ${skipped.join(', ')}.` : '',
+  ].filter(Boolean).join(' ');
+}
+
+/**
+ * Description: Sets the scene when the AUTO switch is on and the table has moved to another
+ * node since the last reply, whichever way it was moved.
+ * Inputs: none.
+ * Outputs: none.
+ * Constraints: opening a campaign is not a move, so nothing plays by itself then.
+ */
+async function followScene() {
+  if (!state.campaignId || !state.snap) return;
+  const before = state.sceneNode;
+  const now = state.snap.campaign.currentNodeId;
+  state.sceneNode = now;
+  if (!state.autoScene || !before || !now || before === now) return;
+  await setScene();
+  render();
+  poll();
 }
 
 /**
@@ -1027,8 +1181,8 @@ function renderPictures() {
 }
 
 /**
- * Description: Draws the music and sound slots, each with its link field. The slots the
- * current node names come first, then those of its stage.
+ * Description: Draws the music, ambience and effect slots, each with its link field. In each
+ * group the slots the current node names come first, then those of its stage.
  * Inputs: none.
  * Outputs: the window's HTML.
  */
@@ -1040,6 +1194,7 @@ function renderSounds() {
     let here = '';
     if (sound.nodeIds.includes(current)) here = ' <span class="inv">IN THIS NODE</span>';
     else if (sound.nodeIds.some(id => stageNodes.includes(id))) here = ' <span class="inv">IN THIS STAGE</span>';
+    if (isPlaying(sound)) here += ' <span class="inv">PLAYING</span>';
     return `<div class="cue ${sound.url ? '' : 'empty'}" data-cue="${esc(key)}"><b>${esc(sound.name)}</b>${here}<div class="sub">${esc(sound.note)}</div>`
       + `<div class="row"><input class="grow" id="url-${esc(key)}" placeholder="PASTE A YOUTUBE LINK" value="${esc(sound.url || '')}">`
       + `<button data-act="savecue" data-slot="${esc(key)}">SAVE</button>`
@@ -1047,14 +1202,84 @@ function renderSounds() {
   };
   const rank = sound => (sound.nodeIds.includes(current) ? 0 : sound.nodeIds.some(id => stageNodes.includes(id)) ? 1 : 2);
   const ordered = state.snap.sounds.slice().sort((a, b) => rank(a) - rank(b));
-  const music = ordered.filter(sound => sound.kind === 'music');
-  const effects = ordered.filter(sound => sound.kind === 'sound');
-  return win('SOUND · MUSIC AND EFFECTS',
-    '<div class="sec">MUSIC</div>' + (music.map(cue).join('') || '<div class="sub">No music slots yet.</div>')
-    + '<div class="sec">SOUND EFFECTS</div>' + (effects.map(cue).join('') || '<div class="sub">No sound slots yet.</div>')
-    + '<div class="sec">ADD A SLOT</div><div class="row"><select id="cue-kind"><option value="music">music</option><option value="sound">sound</option></select>'
-    + '<input id="cue-name" class="grow" placeholder="NAME"><button data-act="addcue">ADD</button></div>'
-    + '<div class="row" style="margin-top:8px"><button class="quiet grow" data-act="stopcue" data-kind="music">STOP MUSIC</button><button class="quiet grow" data-act="stopcue" data-kind="sound">STOP SOUND</button></div>');
+  const group = kind => ordered.filter(sound => sound.kind === kind).map(cue).join('');
+  return win('SOUND · MUSIC, AMBIENCE, EFFECTS',
+    '<div class="sec">MUSIC · LOOPS</div>' + (group('music') || '<div class="sub">No music slots yet.</div>')
+    + '<div class="sec">AMBIENCE · LOOPS UNDER THE MUSIC</div>' + (group('ambience') || '<div class="sub">No ambience slots yet.</div>')
+    + '<div class="sec">EFFECTS · PLAY ONCE</div>' + (group('sound') || '<div class="sub">No effect slots yet.</div>')
+    + '<div class="sec">ADD A SLOT</div><div class="row"><select id="cue-kind"><option value="music">music</option><option value="ambience">ambience</option><option value="sound">effect</option></select>'
+    + '<input id="cue-name" class="grow" placeholder="NAME"><button data-act="addcue">ADD</button></div>');
+}
+
+/**
+ * Description: Draws the window at the top of the right column that shows what is playing. It
+ * has one row for each channel, with the cue's name, a STOP button, a volume control and the
+ * player itself.
+ * Inputs: none.
+ * Outputs: none.
+ * Constraints: the window is built once, when the campaign's windows are, and after that only
+ * its words change. A volume control being dragged and a cue being played are never redrawn.
+ */
+function renderMixer() {
+  const holder = document.getElementById('players');
+  if (!holder) return;
+  if (!holder.firstElementChild) {
+    Object.values(state.channels).forEach(closePlayer);
+    state.channels = {};
+    holder.innerHTML = win('WHAT IS PLAYING', CHANNELS.map(([kind, label]) => channelRow(kind, label)).join(''));
+    holder.querySelector('.tb').title = 'Click to fold. The sound goes on while the window is folded.';
+  }
+  const folded = Boolean(state.folded.players);
+  const names = CHANNELS.map(([kind]) => state.channels[kind]).filter(Boolean).map(player => player.name.toUpperCase());
+  holder.classList.toggle('folded', folded);
+  setText(holder.querySelector('.tb span'), folded && names.length ? `PLAYING · ${names.join(' · ')}` : 'WHAT IS PLAYING');
+  for (const [kind] of CHANNELS) {
+    const row = holder.querySelector(`[data-channel="${kind}"]`);
+    const player = state.channels[kind];
+    const link = row.querySelector('.now');
+    row.classList.toggle('idle', !player);
+    setText(link, player ? player.name : 'NOTHING IS PLAYING');
+    if (player) link.href = player.url;
+    else link.removeAttribute('href');
+    link.title = player ? `Open the link of ${player.name} in a new tab` : '';
+    row.querySelector('.stop').disabled = !player;
+    setText(row.querySelector('.level'), String(state.volumes[kind]));
+    row.querySelector('.fader').style.setProperty('--level', `${state.volumes[kind]}%`);
+    setText(row.querySelector('.trouble'), player ? player.trouble : '');
+  }
+}
+
+/**
+ * Description: Writes one channel's row of the window that shows what is playing.
+ * Inputs:
+ * - kind: the channel, which is a sound slot's kind.
+ * - label: the channel's name on the screen.
+ * Outputs: the row's HTML, with nothing playing in it.
+ */
+function channelRow(kind, label) {
+  return `<div class="chan" data-channel="${kind}">`
+    + `<div class="row"><b class="inv">${label}</b><a class="now grow" target="_blank" rel="noopener noreferrer"></a><button class="stop" data-act="stopcue" data-kind="${kind}">STOP</button></div>`
+    + `<div class="row"><span class="small">VOLUME</span><input class="fader grow" type="range" min="0" max="100" step="5" value="${state.volumes[kind]}" data-volume="${kind}" aria-label="${label} VOLUME"><b class="level"></b></div>`
+    + '<div class="sub trouble"></div><div class="media"></div></div>';
+}
+
+/**
+ * Description: Changes a channel's volume while its control is moved, and remembers it.
+ * Inputs:
+ * - event: an input event from anywhere on the page.
+ * Outputs: none.
+ */
+function onVolume(event) {
+  const kind = event.target.dataset && event.target.dataset.volume;
+  if (!kind) return;
+  state.volumes[kind] = Number(event.target.value);
+  localStorage.setItem(SAVED_VOLUMES, JSON.stringify(state.volumes));
+  const player = state.channels[kind];
+  if (player) {
+    if (player.level === 0) tellYoutube(player, 'unMute');
+    setLevel(player, state.volumes[kind]);
+  }
+  renderMixer();
 }
 
 /**
@@ -1150,6 +1375,7 @@ async function act(name, data, target) {
       state.armed = null;
       state.armedName = null;
       state.mapStage = null;
+      state.sceneNode = null;
       localStorage.removeItem(SAVED_CAMPAIGN);
       app.innerHTML = '';
     } else if (name === 'open') {
@@ -1173,9 +1399,9 @@ async function act(name, data, target) {
       if (list) list.scrollTop = 0;
       state.mapStage = data.stage;
     } else if (name === 'fold') {
-      const holder = target && target.closest('[id^="w-"]');
+      const holder = target && target.closest('[id^="w-"], #players');
       if (holder) {
-        const window = holder.id.slice(2);
+        const window = holder.id === 'players' ? 'players' : holder.id.slice(2);
         state.folded[window] = !state.folded[window];
         localStorage.setItem(SAVED_FOLDED, JSON.stringify(state.folded));
       }
@@ -1253,8 +1479,15 @@ async function act(name, data, target) {
     } else if (name === 'playcue') {
       playCue(data.slot);
     } else if (name === 'stopcue') {
-      const player = document.getElementById(`player-${data.kind}`);
-      if (player) player.remove();
+      stopChannel(data.kind);
+    } else if (name === 'scene') {
+      await setScene();
+    } else if (name === 'autoscene') {
+      state.autoScene = !state.autoScene;
+      localStorage.setItem(SAVED_AUTO_SCENE, state.autoScene ? '1' : '0');
+      state.message = state.autoScene
+        ? 'AUTO is on. The next node the table moves to sets its own scene.'
+        : 'AUTO is off. A scene is set only when you click.';
     } else if (name === 'editor') {
       return await openEditor();
     } else if (name === 'gaps') {
@@ -1295,6 +1528,7 @@ async function act(name, data, target) {
  */
 function openCampaign(id) {
   state.campaignId = id;
+  state.sceneNode = null;
   localStorage.setItem(SAVED_CAMPAIGN, id);
   state.snap = null;
   state.raw = null;
@@ -1352,7 +1586,7 @@ async function uploadPicture(key, file) {
  */
 function onPaste(event) {
   if (!state.campaignId || !state.snap) return;
-  const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName);
+  const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName) && event.target.type !== 'range';
   const item = Array.from(event.clipboardData.items).find(entry => entry.type.startsWith('image/'));
   const text = (event.clipboardData.getData('text/plain') || '').trim();
   if (item && !(inField && text)) {
@@ -1752,33 +1986,259 @@ function inField(element) {
 }
 
 /**
- * Description: Plays a sound slot's link on this computer. Music and effects each have one
- * player, so an effect can play over the music. A YouTube link plays in YouTube's embedded
- * player. Any other link plays as an audio file, when it starts with http or https. A link of
- * any other kind is not played.
+ * Description: Plays a sound slot's link on this computer, on the channel of the slot's kind.
+ * Music and ambience loop, and an effect plays once. The three channels play together. A
+ * YouTube link plays in YouTube's embedded player. Any other link plays as an audio file, when
+ * it starts with http or https. A link of any other kind is not played.
  * Inputs:
  * - key: the slot as kind/slug.
  * Outputs: none.
+ * Constraints: what the channel was playing fades out while the new cue starts.
  */
 function playCue(key) {
   const sound = state.snap.sounds.find(item => `${item.kind}/${item.slug}` === key);
   if (!sound || !sound.url) return;
-  const video = youtubeId(sound.url);
-  if (!video && !isWebLink(sound.url)) {
+  if (!isWebLink(sound.url)) {
     state.message = 'That link is not a web address, so it was not played.';
     return;
   }
-  const loop = sound.kind === 'music';
-  const media = video
-    ? `<iframe src="https://www.youtube.com/embed/${video}?autoplay=1${loop ? `&loop=1&playlist=${video}` : ''}" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>`
-    : `<audio controls autoplay ${loop ? 'loop' : ''} src="${esc(sound.url)}"></audio>`;
-  const existing = document.getElementById(`player-${sound.kind}`);
-  if (existing) existing.remove();
+  renderMixer();
+  const media = document.querySelector(`#players [data-channel="${sound.kind}"] .media`);
+  if (!media) return;
+  stopChannel(sound.kind);
   const holder = document.createElement('div');
-  holder.id = `player-${sound.kind}`;
-  holder.innerHTML = win(`NOW PLAYING · ${esc(sound.kind.toUpperCase())}`,
-    `<b>${esc(sound.name)}</b><div class="player">${media}</div><div class="sub" style="margin-top:5px"><a href="${esc(isWebLink(sound.url) ? sound.url : 'https://' + sound.url)}" target="_blank" rel="noopener">Open the link in a new tab</a> if it does not play here.</div>`);
-  document.getElementById('players').appendChild(holder);
+  holder.className = 'player';
+  const player = {
+    kind: sound.kind, key, url: sound.url, name: sound.name, holder, level: state.volumes[sound.kind],
+    audio: null, frame: null, heard: false, begun: false, failed: false, trouble: '', greeting: null, fading: null,
+  };
+  state.channels[sound.kind] = player;
+  const video = youtubeId(sound.url);
+  const loops = sound.kind !== 'sound';
+  if (video) startVideo(player, video, loops);
+  else startAudio(player, loops);
+  media.appendChild(holder);
+  if (player.audio) resumeChannel(player);
+  renderMixer();
+}
+
+/**
+ * Description: Puts a YouTube video into a player and opens a line to it for its volume.
+ * Inputs:
+ * - player: the channel's new player.
+ * - video: the video's id.
+ * - loops: true to play it again when it ends.
+ * Outputs: none.
+ * Constraints: YouTube drops a command sent before its player is ready, so the greeting is
+ * repeated until the player answers. After GREET_TRIES the row says that it did not.
+ */
+function startVideo(player, video, loops) {
+  const frame = document.createElement('iframe');
+  frame.allow = 'autoplay; encrypted-media';
+  frame.referrerPolicy = 'strict-origin-when-cross-origin';
+  frame.src = `${YOUTUBE}/embed/${video}?autoplay=1&enablejsapi=1&playsinline=1&origin=${encodeURIComponent(location.origin)}`
+    + (loops ? `&loop=1&playlist=${video}` : '');
+  let tries = 0;
+  const greet = () => {
+    if (++tries > GREET_TRIES) {
+      clearInterval(player.greeting);
+      player.trouble = 'YouTube is not answering, so the volume control may do nothing.';
+      return renderMixer();
+    }
+    postToYoutube(player, { event: 'listening' });
+    setLevel(player, player.level);
+  };
+  frame.addEventListener('load', () => {
+    if (player.heard || player.greeting) return;
+    player.greeting = setInterval(greet, GREET_MS);
+    greet();
+  });
+  player.frame = frame;
+  player.holder.appendChild(frame);
+}
+
+/**
+ * Description: Puts an audio file into a player at the channel's volume.
+ * Inputs:
+ * - player: the channel's new player.
+ * - loops: true to play it again when it ends.
+ * Outputs: none.
+ */
+function startAudio(player, loops) {
+  const audio = document.createElement('audio');
+  audio.loop = loops;
+  audio.src = player.url;
+  audio.addEventListener('ended', () => endChannel(player));
+  audio.addEventListener('error', () => failChannel(player, 'This link did not play as an audio file.'));
+  player.audio = audio;
+  player.holder.classList.add('bare');
+  player.holder.appendChild(audio);
+  setLevel(player, player.level);
+}
+
+/**
+ * Description: Reads what a YouTube player reports: that it is ready, that it began or ended,
+ * or that it cannot play the video here.
+ * Inputs:
+ * - event: a message event.
+ * Outputs: none.
+ * Constraints: a message from any other site, or from a frame that is not on a channel, is
+ * ignored.
+ */
+function onPlayerMessage(event) {
+  if (event.origin !== YOUTUBE) return;
+  const player = Object.values(state.channels).find(item => item.frame && item.frame.contentWindow === event.source);
+  if (!player) return;
+  let data = null;
+  try {
+    data = JSON.parse(event.data);
+  } catch (ignored) {
+    return;
+  }
+  if (!data) return;
+  if (!player.heard) {
+    player.heard = true;
+    clearInterval(player.greeting);
+    if (!player.failed) player.trouble = '';
+    tellYoutube(player, 'addEventListener', 'onStateChange');
+    tellYoutube(player, 'addEventListener', 'onError');
+    if (player.level > 0) tellYoutube(player, 'unMute');
+    setLevel(player, player.level);
+    renderMixer();
+  }
+  if (data.event === 'onReady') setLevel(player, player.level);
+  if (data.event === 'onError') return failChannel(player, `YouTube will not play this video here (error ${data.info}). Click its name to open it in a new tab.`);
+  const phase = data.event === 'onStateChange' ? data.info : data.info && data.info.playerState;
+  if (phase === 1 && !player.begun) {
+    player.begun = true;
+    setLevel(player, player.level);
+  }
+  if (phase === 0 && player.begun && player.kind === 'sound') endChannel(player);
+}
+
+/**
+ * Description: Tells whether a sound slot's cue is playing on its channel now.
+ * Inputs:
+ * - sound: a sound slot.
+ * Outputs: true when the channel holds this cue with the link the slot has now, and the cue
+ * has not failed.
+ */
+function isPlaying(sound) {
+  const player = state.channels[sound.kind];
+  return Boolean(player && !player.failed && player.key === `${sound.kind}/${sound.slug}` && player.url === sound.url);
+}
+
+/**
+ * Description: Lets a cue that is on a channel go on, in case it was paused.
+ * Inputs:
+ * - player: the channel's player.
+ * Outputs: none.
+ */
+function resumeChannel(player) {
+  tellYoutube(player, 'playVideo');
+  if (!player.audio) return;
+  player.audio.play().catch(error => {
+    if (error.name === 'NotAllowedError') failChannel(player, 'The browser held this sound back. Press PLAY in the SOUND window.');
+  });
+}
+
+/**
+ * Description: Marks a cue that could not be played, and says why in its row.
+ * Inputs:
+ * - player: the channel's player.
+ * - why: the sentence to show.
+ * Outputs: none.
+ */
+function failChannel(player, why) {
+  if (state.channels[player.kind] !== player) return;
+  player.failed = true;
+  player.trouble = why;
+  render();
+}
+
+/**
+ * Description: Clears a channel whose cue has played to its end.
+ * Inputs:
+ * - player: the channel's player.
+ * Outputs: none.
+ */
+function endChannel(player) {
+  if (state.channels[player.kind] !== player) return;
+  delete state.channels[player.kind];
+  closePlayer(player);
+  render();
+}
+
+/**
+ * Description: Takes a cue off its channel and fades it out over FADE_MS.
+ * Inputs:
+ * - kind: the channel.
+ * Outputs: none.
+ * Constraints: the channel is free at once, so a new cue can start while the old one fades.
+ */
+function stopChannel(kind) {
+  const player = state.channels[kind];
+  if (!player) return;
+  delete state.channels[kind];
+  player.holder.classList.add('leaving');
+  const from = player.level;
+  const began = Date.now();
+  player.fading = setInterval(() => {
+    const left = 1 - (Date.now() - began) / FADE_MS;
+    if (left <= 0) closePlayer(player);
+    else setLevel(player, from * left);
+  }, FADE_STEP_MS);
+  renderMixer();
+}
+
+/**
+ * Description: Ends a player and removes it from the page.
+ * Inputs:
+ * - player: the player.
+ * Outputs: none.
+ */
+function closePlayer(player) {
+  clearInterval(player.greeting);
+  clearInterval(player.fading);
+  if (player.audio) player.audio.pause();
+  player.holder.remove();
+}
+
+/**
+ * Description: Sets how loud one player is.
+ * Inputs:
+ * - player: the player.
+ * - level: the volume from 0 to 100.
+ * Outputs: none.
+ */
+function setLevel(player, level) {
+  player.level = level;
+  if (player.audio) player.audio.volume = level / 100;
+  tellYoutube(player, 'setVolume', Math.round(level));
+}
+
+/**
+ * Description: Sends a command to a YouTube player.
+ * Inputs:
+ * - player: the player. One that holds an audio file is left alone.
+ * - command: the name of the command, as YouTube's player API spells it.
+ * - value: the command's one argument, or nothing.
+ * Outputs: none.
+ */
+function tellYoutube(player, command, value) {
+  postToYoutube(player, { event: 'command', func: command, args: value === undefined ? [] : [value] });
+}
+
+/**
+ * Description: Posts one message into a YouTube player's frame.
+ * Inputs:
+ * - player: the player. One that holds an audio file is left alone.
+ * - message: the message's fields.
+ * Outputs: none.
+ */
+function postToYoutube(player, message) {
+  const inside = player.frame && player.frame.contentWindow;
+  if (inside) inside.postMessage(JSON.stringify({ ...message, id: player.key, channel: 'widget' }), YOUTUBE);
 }
 
 /**
@@ -2006,6 +2466,38 @@ function readFolded() {
   } catch (ignored) {
     return {};
   }
+}
+
+/**
+ * Description: Reads each channel's volume, as this browser remembers it.
+ * Inputs: none.
+ * Outputs: a volume from 0 to 100 for each channel. A channel with no usable saved volume gets
+ * its value from DEFAULT_VOLUMES.
+ */
+function readVolumes() {
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(SAVED_VOLUMES));
+  } catch (ignored) {
+    saved = null;
+  }
+  const volumes = { ...DEFAULT_VOLUMES };
+  for (const kind of Object.keys(volumes)) {
+    const level = saved && saved[kind];
+    if (Number.isFinite(level) && level >= 0 && level <= 100) volumes[kind] = level;
+  }
+  return volumes;
+}
+
+/**
+ * Description: Changes an element's text only when it is different.
+ * Inputs:
+ * - element: the element.
+ * - text: the text it should hold.
+ * Outputs: none.
+ */
+function setText(element, text) {
+  if (element.textContent !== text) element.textContent = text;
 }
 
 /**

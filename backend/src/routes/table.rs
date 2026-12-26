@@ -214,8 +214,8 @@ async fn create_campaign(
 
 /// Description: Gives the Keeper's screen everything about one campaign.
 /// Inputs: the shared state, the Keeper's key, and the campaign id.
-/// Outputs: the campaign, its story graph, investigators, picture slots, sound slots and feed,
-/// and the Keeper's notes, which are the same in every campaign.
+/// Outputs: the campaign, its story graph, the current node's scene, investigators, picture
+/// slots, sound slots and feed, and the Keeper's notes, which are the same in every campaign.
 async fn keeper_snapshot(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -223,7 +223,7 @@ async fn keeper_snapshot(
 ) -> AppResult<Json<Value>> {
     require_keeper(&state, &headers)?;
     let campaign = sqlx::query(
-        "SELECT name, join_code, story_graph, current_node_id, shown, shown_seq \
+        "SELECT name, join_code, story_source, story_graph, current_node_id, shown, shown_seq \
          FROM table_campaigns WHERE id = $1",
     )
     .bind(id)
@@ -315,16 +315,21 @@ async fn keeper_snapshot(
         }));
     }
 
+    let source: String = campaign.try_get("story_source")?;
+    let current: Option<String> = campaign.try_get("current_node_id")?;
+    let scene = scene_json(&source, current.as_deref())?;
+
     Ok(Json(json!({
         "campaign": {
             "id": id,
             "name": campaign.try_get::<String, _>("name")?,
             "joinCode": campaign.try_get::<String, _>("join_code")?,
-            "currentNodeId": campaign.try_get::<Option<String>, _>("current_node_id")?,
+            "currentNodeId": current,
             "shown": campaign.try_get::<Option<Value>, _>("shown")?,
             "shownSeq": campaign.try_get::<i64, _>("shown_seq")?,
         },
         "story": campaign.try_get::<Option<Value>, _>("story_graph")?,
+        "scene": scene,
         "investigators": investigators,
         "pictures": pictures,
         "sounds": sounds,
@@ -641,7 +646,7 @@ async fn clear_picture(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Description: Creates a music or sound slot, or changes its link, name or note.
+/// Description: Creates a music, ambience or sound slot, or changes its link, name or note.
 /// Inputs: the shared state, the Keeper's key, the campaign id, the slot's kind and slug, and
 /// the fields to set.
 /// Outputs: the slot's id, kind, slug, name and link.
@@ -653,8 +658,8 @@ async fn put_sound(
     AppJson(body): AppJson<SoundBody>,
 ) -> AppResult<Json<Value>> {
     require_keeper(&state, &headers)?;
-    if !["music", "sound"].contains(&kind.as_str()) {
-        return Err(AppError::bad_request("kind must be music or sound"));
+    if !["music", "ambience", "sound"].contains(&kind.as_str()) {
+        return Err(AppError::bad_request("kind must be music, ambience or sound"));
     }
     let slug = scenario::slug(&slug);
     if slug.is_empty() {
@@ -1194,7 +1199,7 @@ async fn get_note_picture(State(state): State<AppState>, AppPath(id): AppPath<Uu
 /// Description: One picture or sound slot gathered from a story's props.
 /// Fields:
 /// - `kind`: the slot kind as the database stores it.
-/// - `is_sound`: true for music and sound, false for the three picture kinds.
+/// - `is_sound`: true for music, ambience and sound, false for the three picture kinds.
 /// - `slug`, `name`: the slot's id within its kind, and its display name.
 /// - `note`: the first remark the story gives it.
 /// - `url`: the first web address the story gives it.
@@ -1221,11 +1226,12 @@ fn collect_slots(graph: &Graph) -> Vec<Slot> {
             PropKind::Location => "location",
             PropKind::Item => "item",
             PropKind::Music => "music",
+            PropKind::Ambience => "ambience",
             PropKind::Sound => "sound",
         };
         let slot = slots.entry((prop.kind, prop.slug.clone())).or_insert_with(|| Slot {
             kind,
-            is_sound: matches!(prop.kind, PropKind::Music | PropKind::Sound),
+            is_sound: matches!(prop.kind, PropKind::Music | PropKind::Ambience | PropKind::Sound),
             slug: prop.slug.clone(),
             name: prop.name.clone(),
             note: String::new(),
@@ -1245,6 +1251,22 @@ fn collect_slots(graph: &Graph) -> Vec<Slot> {
         }
     }
     slots.into_values().collect()
+}
+
+/// Description: Chooses what sets the scene for the node the table is on.
+/// Inputs:
+/// - `source`: the story file's text.
+/// - `node_id`: the current node, or `None`.
+/// Outputs: the music, the ambience and the location, each null when the story names none, or
+/// null when the table is on no node.
+/// Constraints: the text is compiled again each time, so a campaign imported before scenes
+/// existed has its scenes without another import.
+fn scene_json(source: &str, node_id: Option<&str>) -> AppResult<Value> {
+    let Some(node_id) = node_id else {
+        return Ok(Value::Null);
+    };
+    let graph = scenario::compile(source);
+    Ok(serde_json::to_value(graph.scene(node_id))?)
 }
 
 /// Description: Reads every note without its picture's bytes.

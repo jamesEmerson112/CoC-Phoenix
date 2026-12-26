@@ -68,7 +68,7 @@ pub struct Grade {
 
 /// Description: One picture or sound slot, as the gaps report sees it.
 /// Fields:
-/// - `kind`: character, location, item, music or sound.
+/// - `kind`: character, location, item, music, ambience or sound.
 /// - `slug`: the slot's id within its kind.
 /// - `name`: the name the story gave it.
 /// - `filled`: true when a picture has its file, or a sound has its link.
@@ -165,7 +165,7 @@ pub fn clamp_stat(current: i32, delta: i32, max: i32) -> i32 {
 /// Inputs:
 /// - `graph`: the compiled story, or `None` when the campaign has no story.
 /// - `pictures`: the picture slots.
-/// - `sounds`: the music and sound slots.
+/// - `sounds`: the music, ambience and sound slots.
 /// Outputs: the report as plain text, one gap on each line under a heading for its kind.
 pub fn gaps_report(graph: Option<&Graph>, pictures: &[SlotState], sounds: &[SlotState]) -> String {
     let mut out = String::new();
@@ -283,6 +283,19 @@ mod tests {
         assert!(report.contains("Nodes without read-aloud text (1):\n- the-end  The End\n"));
         assert!(report.contains("Nodes without Keeper notes (1):\n- the-end  The End\n"));
         assert!(gaps_report(None, &[], &[]).contains("no story yet"));
+    }
+
+    #[test]
+    fn gaps_report_lists_an_ambience_slot_without_a_link() {
+        let graph = crate::scenario::compile("# Test Story\n\n## Start\n\n- Ambience **Rain**\n");
+        let sounds = [SlotState {
+            kind: "ambience".to_string(),
+            slug: "rain".to_string(),
+            name: "Rain".to_string(),
+            filled: false,
+        }];
+        let report = gaps_report(Some(&graph), &[], &sounds);
+        assert!(report.contains("Sounds without a link (1 of 1):\n- ambience/rain  Rain\n"));
     }
 
     #[test]

@@ -7,7 +7,9 @@
 //! - `Graph`, `Node`, `Exit`, `Roll`, `RollResult`, `SanityCheck`: the compiled story
 //! - `Stage`, `Sense`, `SenseLine`, `SENSES`: a part of the story and what it is like to the
 //!   five senses
-//! - `Prop`, `PropKind`: a character, location, item, music or sound named by the story
+//! - `Prop`, `PropKind`: a character, location, item, music, ambience or sound named by the
+//!   story
+//! - `Scene`: the music, the ambience and the location that set the scene for one node
 //! - `Diagnostic`, `Severity`: one error or warning with its line number
 
 use serde::Serialize;
@@ -67,7 +69,8 @@ pub struct Graph {
 /// - `line`: the line number of the heading.
 /// - `notes`: the prose between the heading and the stage's first node, kept as written.
 /// - `senses`: what the investigators see, hear, smell, touch and taste all through the stage.
-/// - `props`: characters, locations, items, music and sounds that belong to the whole stage.
+/// - `props`: characters, locations, items, music, ambience and sounds that belong to the
+///   whole stage.
 /// - `node_ids`: the nodes under the stage, in file order.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -94,7 +97,7 @@ pub struct Stage {
 /// - `rolls`: rolls whose results may lead to other nodes.
 /// - `sanity_checks`: Sanity checks that happen in this node.
 /// - `senses`: what the investigators sense in this node only, on top of its stage.
-/// - `props`: characters, locations, items, music and sounds this node names.
+/// - `props`: characters, locations, items, music, ambience and sounds this node names.
 /// - `is_ending`: true when nothing leads out of the node.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -199,10 +202,10 @@ pub struct SanityCheck {
     pub line: usize,
 }
 
-/// Description: The five kinds of thing a story can name so that the table gets a slot for it.
+/// Description: The six kinds of thing a story can name so that the table gets a slot for it.
 /// Variants:
 /// - `Character`, `Location`, `Item`: picture slots.
-/// - `Music`, `Sound`: sound slots.
+/// - `Music`, `Ambience`, `Sound`: sound slots.
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "lowercase")]
 pub enum PropKind {
@@ -210,12 +213,14 @@ pub enum PropKind {
     Location,
     Item,
     Music,
+    Ambience,
     Sound,
 }
 
-/// Description: A character, location, item, piece of music or sound effect named by the story.
+/// Description: A character, location, item, piece of music, ambience or sound effect named by
+/// the story.
 /// Fields:
-/// - `kind`: which of the five kinds it is.
+/// - `kind`: which of the six kinds it is.
 /// - `name`: the bold text of the line.
 /// - `slug`: the id made from the name.
 /// - `remark`: the Keeper's text after the name, with any web address removed.
@@ -230,6 +235,19 @@ pub struct Prop {
     pub remark: String,
     pub url: Option<String>,
     pub line: usize,
+}
+
+/// Description: What sets the scene for one node.
+/// Fields:
+/// - `music`: the piece of music to play, or `None` when the story names none for the node.
+/// - `ambience`: the ambience to play under it, or `None`.
+/// - `location`: the location whose picture the players see, or `None`.
+#[derive(Debug, Clone, Copy, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Scene<'a> {
+    pub music: Option<&'a Prop>,
+    pub ambience: Option<&'a Prop>,
+    pub location: Option<&'a Prop>,
 }
 
 /// Description: Whether a diagnostic stops the story from being used.
@@ -332,6 +350,27 @@ impl Graph {
     /// Outputs: the stage, or `None` when no stage has that id.
     pub fn stage(&self, id: &str) -> Option<&Stage> {
         self.stages.iter().find(|s| s.id == id)
+    }
+
+    /// Description: Chooses the music, the ambience and the location that set the scene for a
+    /// node. Each is the first one the node names itself, or else the first one its stage names.
+    /// Inputs:
+    /// - `node_id`: the node's id.
+    /// Outputs: the three choices, each `None` when neither the node nor its stage names one.
+    /// All three are `None` when no node has that id.
+    /// Constraints: a prop that belongs to the whole story is not chosen.
+    pub fn scene(&self, node_id: &str) -> Scene<'_> {
+        let Some(node) = self.node(node_id) else {
+            return Scene::default();
+        };
+        let stage = node.stage_id.as_deref().and_then(|id| self.stage(id));
+        let stage_props = stage.map(|s| s.props.as_slice()).unwrap_or_default();
+        let first = |kind: PropKind| node.props.iter().chain(stage_props).find(|p| p.kind == kind);
+        Scene {
+            music: first(PropKind::Music),
+            ambience: first(PropKind::Ambience),
+            location: first(PropKind::Location),
+        }
     }
 
     /// Description: Lists every prop the story names, from the story itself, from each stage
@@ -920,7 +959,7 @@ impl Parser {
         });
     }
 
-    /// Description: Reads a character, location, item, music or sound line.
+    /// Description: Reads a character, location, item, music, ambience or sound line.
     /// Inputs:
     /// - `kind`: the kind the line's first word named.
     /// - `body`: the item's text after the list marker.
@@ -1118,6 +1157,7 @@ fn prop_kind(body: &str) -> Option<PropKind> {
         ("location", PropKind::Location),
         ("item", PropKind::Item),
         ("music", PropKind::Music),
+        ("ambience", PropKind::Ambience),
         ("sound", PropKind::Sound),
         ("sfx", PropKind::Sound),
     ];
@@ -1512,6 +1552,81 @@ Cold and wide. The looms have not run for a year.
         assert_eq!(prop.slug, "low-drone");
         assert_eq!(prop.url.as_deref(), Some("https://example.org/x"));
         assert_eq!(prop.remark, "for the yard");
+    }
+
+    #[test]
+    fn an_ambience_line_is_a_prop_of_its_own_kind() {
+        let graph = compile(
+            "# T\n\n## A\n\n- Ambience **Harbour Rain** steady https://example.org/rain under the talk\n- Music **Harbour Rain**\n- Ambience is thin here.\n",
+        );
+        assert_eq!(errors(&graph).len(), 1);
+        let props = &graph.nodes[0].props;
+        assert_eq!(props.len(), 2);
+        assert_eq!(props[0].kind, PropKind::Ambience);
+        assert_eq!(props[0].name, "Harbour Rain");
+        assert_eq!(props[0].slug, "harbour-rain");
+        assert_eq!(props[0].url.as_deref(), Some("https://example.org/rain"));
+        assert_eq!(props[0].remark, "steady under the talk");
+        assert_eq!(props[1].kind, PropKind::Music);
+        assert_eq!(serde_json::to_value(props[0].kind).expect("a kind"), "ambience");
+    }
+
+    const SCENES: &str = "\
+# The Quay
+
+- Music **Whole Story Theme**
+
+## Before
+
+# Stage 1: The Quay
+
+- Music **Slow Tide**
+- Ambience **Gulls**
+- Location **The Quay**
+
+## The Steps
+
+## The Boathouse
+
+- Sound **Oar Knock**
+- Ambience **Dripping**
+- Ambience **Creaking**
+- Location **The Boathouse**
+
+# Stage 2: The Lane
+
+- Location **The Lane**
+
+## The Gate
+";
+
+    /// Description: Names the three choices of a node's scene.
+    /// Inputs:
+    /// - `graph`: a compiled graph.
+    /// - `node_id`: the node's id.
+    /// Outputs: the names of the music, the ambience and the location.
+    fn scene_names<'a>(graph: &'a Graph, node_id: &str) -> [Option<&'a str>; 3] {
+        let scene = graph.scene(node_id);
+        [scene.music, scene.ambience, scene.location].map(|prop| prop.map(|p| p.name.as_str()))
+    }
+
+    #[test]
+    fn a_scene_takes_the_nodes_own_lines_before_its_stages() {
+        let graph = compile(SCENES);
+        assert!(!graph.has_errors(), "{:?}", graph.diagnostics);
+        assert_eq!(scene_names(&graph, "the-steps"), [Some("Slow Tide"), Some("Gulls"), Some("The Quay")]);
+        assert_eq!(
+            scene_names(&graph, "the-boathouse"),
+            [Some("Slow Tide"), Some("Dripping"), Some("The Boathouse")]
+        );
+    }
+
+    #[test]
+    fn a_scene_leaves_out_what_neither_the_node_nor_its_stage_names() {
+        let graph = compile(SCENES);
+        assert_eq!(scene_names(&graph, "the-gate"), [None, None, Some("The Lane")]);
+        assert_eq!(scene_names(&graph, "before"), [None, None, None]);
+        assert_eq!(graph.scene("nowhere"), Scene::default());
     }
 
     #[test]
