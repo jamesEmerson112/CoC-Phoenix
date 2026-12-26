@@ -2,6 +2,7 @@
 
 pub mod characters;
 pub mod clock;
+pub mod clues;
 pub mod content;
 pub mod pages;
 pub mod table;

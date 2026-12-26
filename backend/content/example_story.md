@@ -41,6 +41,7 @@ The gate is chained. A light is on in the guard's cabin.
 He was told to let nobody in after ten.
 
 - Character **The Night Guard** Bored, lonely, and afraid of losing the job.
+- Clue **The Guard's Orders** The order came from the tenant of unit 14, and not from Mr. Okafor.
 - Roll **Persuade**
   - pass: [He gives up the gate code](#row-c)
   - fail: [He sends them away](#the-back-fence)
@@ -70,6 +71,7 @@ Long rows of identical units. Every sound carries.
 > to the touch.
 
 - Location **Row C** A long row of orange roller doors.
+- Clue **The Scratches on Unit 15** The same tenant rents it under a second name.
 - Roll **Spot Hidden** (hard)
   - pass: There are fresh scratches under the door of unit 15 as well.
 - [Open unit 14](#unit-14)
@@ -79,6 +81,7 @@ Long rows of identical units. Every sound carries.
 - Location **Unit 14**
 - Smell: The sweet smell is thick enough to taste when the door goes up.
 - Item **The Ledger** A cash book with names in three hands.
+- Clue **Three Hands in the Ledger** The newest hand is still adding names.
 - Music **Something Is Awake** Starts when the door goes up.
 - Sound **Roller Door**
 - Sanity 1/1D4

@@ -9,6 +9,7 @@
 use crate::error::{AppError, AppResult};
 use crate::extract::{AppJson, AppPath};
 use crate::join_qr;
+use crate::routes::clues;
 use crate::scenario::{self, Graph, PropKind};
 use crate::table::{self, Difficulty, Level, SlotState};
 use crate::AppState;
@@ -153,6 +154,7 @@ pub fn router() -> Router<AppState> {
         .route("/campaigns/:id/join-qr", get(get_join_qr))
         .route("/campaigns/:id/node", post(set_node))
         .route("/campaigns/:id/show", post(show))
+        .route("/campaigns/:id/clues/:slug", put(clues::set_clue_state))
         .route(
             "/campaigns/:id/pictures/:kind/:slug/file",
             put(put_picture).delete(clear_picture),
@@ -221,8 +223,9 @@ async fn create_campaign(
 
 /// Description: Gives the Keeper's screen everything about one campaign.
 /// Inputs: the shared state, the Keeper's key, and the campaign id.
-/// Outputs: the campaign, its story graph, the current node's scene, investigators, picture
-/// slots, sound slots and feed, and the Keeper's notes, which are the same in every campaign.
+/// Outputs: the campaign, its story graph, the current node's scene, clues, investigators,
+/// picture slots, sound slots and feed, and the Keeper's notes, which are the same in every
+/// campaign.
 async fn keeper_snapshot(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -246,11 +249,13 @@ async fn keeper_snapshot(
     .bind(id)
     .fetch_all(&state.pool)
     .await?;
+    let handout_counts = clues::handout_counts(&state.pool, id).await?;
     let mut investigators = Vec::new();
     for row in investigator_rows {
         let sheet: Value = row.try_get("sheet")?;
+        let investigator_id: Uuid = row.try_get("id")?;
         investigators.push(json!({
-            "id": row.try_get::<Uuid, _>("id")?,
+            "id": investigator_id,
             "name": row.try_get::<String, _>("name")?,
             "career": sheet.pointer("/career/name"),
             "hp": row.try_get::<i32, _>("hp")?,
@@ -263,6 +268,7 @@ async fn keeper_snapshot(
             "online": row.try_get::<bool, _>("online")?,
             "privateShown": row.try_get::<Option<Value>, _>("shown")?,
             "privateShownSeq": row.try_get::<i64, _>("shown_seq")?,
+            "handoutCount": handout_counts.get(&investigator_id).copied().unwrap_or(0),
         }));
     }
 
@@ -339,6 +345,7 @@ async fn keeper_snapshot(
         },
         "story": campaign.try_get::<Option<Value>, _>("story_graph")?,
         "scene": scene,
+        "clues": clues::clues_json(&state.pool, id).await?,
         "investigators": investigators,
         "pictures": pictures,
         "sounds": sounds,
@@ -369,7 +376,8 @@ async fn get_story(
 }
 
 /// Description: Imports a story file into a campaign. It compiles the text, stores the source
-/// and the graph, and makes an empty picture or sound slot for everything the story names.
+/// and the graph, makes an empty picture or sound slot for everything the story names, and files
+/// its clues.
 /// Inputs: the shared state, the Keeper's key, the campaign id, and the story text as the body.
 /// Outputs: the story's title, its counts and its warnings. A story with errors is refused
 /// with status 400 and one detail line for each error.
@@ -459,6 +467,7 @@ async fn put_story(
         }
     }
 
+    let clue_count = clues::store_clues(&mut tx, id, &graph).await?;
     let body = format!(
         "Story imported: {} ({} nodes, {} picture slots, {} sound slots).",
         graph.title,
@@ -474,6 +483,7 @@ async fn put_story(
         "nodes": graph.nodes.len(),
         "pictureSlots": pictures,
         "soundSlots": sounds,
+        "clues": clue_count,
         "warnings": lines,
         "currentNodeId": node_id,
     })))
@@ -515,7 +525,8 @@ async fn set_node(
 }
 
 /// Description: Changes what every player's phone shows: a text, a picture, or nothing. With an
-/// investigator id it changes only what that investigator's phone shows.
+/// investigator id it changes only what that investigator's phone shows. A text or a picture is
+/// also added to the clue files.
 /// Inputs: the shared state, the Keeper's key, the campaign id, and what to show.
 /// Outputs: what is now shown, or the reply of `show_to_one` for one phone.
 /// Constraints: only a filled picture slot of the same campaign can be shown.
@@ -563,17 +574,20 @@ async fn show(
         return show_to_one(&state.pool, id, investigator_id, &shown).await;
     }
 
+    let mut tx = state.pool.begin().await?;
     let updated = sqlx::query(
         "UPDATE table_campaigns SET shown = $2, shown_seq = shown_seq + 1 WHERE id = $1",
     )
     .bind(id)
     .bind(&shown)
-    .execute(&state.pool)
+    .execute(&mut *tx)
     .await?;
     if updated.rows_affected() == 0 {
         return Err(AppError::NotFound(format!("campaign {id}")));
     }
-    add_feed(&state.pool, id, "show", &line).await?;
+    clues::log_handout(&mut tx, id, None, &shown).await?;
+    add_feed(&mut *tx, id, "show", &line).await?;
+    tx.commit().await?;
     Ok(Json(json!({ "shown": shown })))
 }
 
@@ -593,6 +607,7 @@ async fn show_to_one(
     investigator_id: Uuid,
     item: &Value,
 ) -> AppResult<Json<Value>> {
+    let sent = item;
     let item = table::private_item(item);
     let mut tx = pool.begin().await?;
     let row = sqlx::query(
@@ -607,6 +622,7 @@ async fn show_to_one(
     .ok_or_else(|| AppError::NotFound(format!("investigator {investigator_id}")))?;
     let name: String = row.try_get("name")?;
     let seq: i64 = row.try_get("shown_seq")?;
+    clues::log_handout(&mut tx, campaign_id, Some(investigator_id), sent).await?;
     add_feed(&mut *tx, campaign_id, "show", &table::private_show_line(&name, item.as_ref())).await?;
     tx.commit().await?;
 
@@ -1037,11 +1053,11 @@ async fn join(
 }
 
 /// Description: Gives a player's phone everything it may show, and marks the player as
-/// connected. It carries the player's own sheet, numbers and portrait, the party's names, and
-/// whatever the Keeper is showing. It never carries the story, Keeper notes or other players' sheets.
+/// connected. It carries the player's own sheet, numbers and portrait, the party's names,
+/// whatever the Keeper is showing, and the phone's clue file. It never carries the story, Keeper notes or other players' sheets.
 /// Inputs: the shared state and the investigator id.
-/// Outputs: the campaign's name, the investigator, the party, what every phone shows, and what
-/// this phone alone shows.
+/// Outputs: the campaign's name, the investigator, the party, what every phone shows, what this
+/// phone alone shows, and everything this phone has been sent.
 /// Constraints: the private item is read from the investigator's own row only.
 async fn player_snapshot(State(state): State<AppState>, AppPath(id): AppPath<Uuid>) -> AppResult<Json<Value>> {
     let row = sqlx::query(
@@ -1112,6 +1128,7 @@ async fn player_snapshot(State(state): State<AppState>, AppPath(id): AppPath<Uui
         "privateShownSeq": row.try_get::<i64, _>("private_shown_seq")?,
         "clock": super::clock::phone_clock(&state.pool, campaign_id).await?,
         "encounter": super::clock::phone_encounter(&state.pool, campaign_id, id).await?,
+        "handouts": clues::handouts_json(&state.pool, id).await?,
     })))
 }
 
@@ -1398,7 +1415,7 @@ async fn notes_json(pool: &PgPool) -> AppResult<Vec<Value>> {
 /// - `state`: the shared state, which holds the key.
 /// - `headers`: the request headers.
 /// Outputs: nothing on success, or a 401 error.
-pub(super) fn require_keeper(state: &AppState, headers: &HeaderMap) -> AppResult<()> {
+pub(crate) fn require_keeper(state: &AppState, headers: &HeaderMap) -> AppResult<()> {
     let sent = headers
         .get(KEEPER_KEY_HEADER)
         .and_then(|v| v.to_str().ok())
@@ -1434,7 +1451,7 @@ async fn campaign_by_code(pool: &PgPool, code: &str) -> AppResult<(Uuid, String)
 /// - `kind`: a short word for the kind of line.
 /// - `body`: the line as the Keeper reads it.
 /// Outputs: nothing on success.
-pub(super) async fn add_feed<'e, E>(exec: E, campaign_id: Uuid, kind: &str, body: &str) -> AppResult<()>
+pub(crate) async fn add_feed<'e, E>(exec: E, campaign_id: Uuid, kind: &str, body: &str) -> AppResult<()>
 where
     E: sqlx::Executor<'e, Database = sqlx::Postgres>,
 {

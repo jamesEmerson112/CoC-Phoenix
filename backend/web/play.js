@@ -8,10 +8,12 @@
  * - renderJoin, findCampaign, takeSeat, quickInvestigator, enterRoom, leaveRoom: the join
  *   screen and moving in and out of the room
  * - poll, render, renderTop, renderSheet, renderSkills, renderHistory, renderParty: the room
+ * - renderClues: the clue file, which is everything this phone has been sent
  * - openRoll, sendRoll: the roll sheet
  * - noteArrivals, latestItem, dueItem, heldItems, readArrived: which of the Keeper's two items,
  *   public or private, arrived last and which is open
  * - renderShown: the overlay for what the Keeper shows
+ * - renderHandout, itemHtml: an entry of the clue file opened again, and what an item looks like
  */
 
 const SAVED_INVESTIGATOR = 'phoenix.investigator';
@@ -30,6 +32,7 @@ const state = {
   moved: {},
   history: [],
   roll: null,
+  openHandout: null,
   overlayDrawn: '',
   seenSeq: Number(localStorage.getItem(SAVED_SEEN) || 0),
   seenPrivateSeq: Number(localStorage.getItem(SAVED_SEEN_PRIVATE) || 0),
@@ -223,7 +226,7 @@ function leaveRoom() {
 }
 
 /**
- * Description: Forgets which of the Keeper's handouts this phone has closed. The count
+ * Description: Forgets which of the Keeper's handouts this phone has closed or has open. The count
  * belongs to one seat at one table, so it starts again whenever the seat changes.
  * Inputs: none.
  * Outputs: none.
@@ -232,6 +235,7 @@ function forgetSeen() {
   state.seenSeq = 0;
   state.seenPrivateSeq = 0;
   state.arrived = { shownSeq: 0, privateSeq: 0, last: 'public' };
+  state.openHandout = null;
   localStorage.removeItem(SAVED_SEEN);
   localStorage.removeItem(SAVED_SEEN_PRIVATE);
   localStorage.removeItem(SAVED_ARRIVED);
@@ -270,7 +274,8 @@ async function poll() {
 /**
  * Description: Draws the room for the current tab, and the overlay on top of it.
  * Inputs: none.
- * Outputs: none. It skips the work when nothing it shows has changed.
+ * Outputs: none. It skips the work when nothing it shows has changed. A redraw keeps how far the
+ * page was scrolled.
  */
 function render() {
   if (!state.snap) return;
@@ -281,12 +286,14 @@ function render() {
   const key = JSON.stringify([state.snap, state.tab, state.moved, state.history.length, state.search]);
   if (key !== state.drawn) {
     state.drawn = key;
-    const tabs = ['sheet', 'skills', 'history', 'party'];
-    const body = { sheet: renderSheet, skills: renderSkills, history: renderHistory, party: renderParty }[state.tab]();
+    const tabs = ['sheet', 'skills', 'history', 'clues', 'party'];
+    const body = { sheet: renderSheet, skills: renderSkills, history: renderHistory, clues: renderClues, party: renderParty }[state.tab]();
     const typing = document.activeElement && document.activeElement.id === 'search';
+    const scrolled = window.scrollY;
     app.innerHTML = renderTop() + `<div class="body">${body}</div>`
       + `<div class="tabs"><div>${tabs.map(tab => `<button data-tab="${tab}" class="${tab === state.tab ? 'on' : ''}">${tab.toUpperCase()}</button>`).join('')}</div></div>`;
     wireRoom();
+    window.scrollTo(0, scrolled);
     if (typing) {
       const search = document.getElementById('search');
       search.focus();
@@ -391,6 +398,25 @@ function renderHistory() {
 }
 
 /**
+ * Description: Draws the Clues tab: everything the Keeper has sent to this phone, newest first.
+ * Inputs: none.
+ * Outputs: the HTML of the tab.
+ */
+function renderClues() {
+  const when = at => new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const card = entry => {
+    let what = entry.text === entry.title ? '' : entry.text;
+    if (entry.kind === 'picture') what = entry.gone ? 'The picture is no longer there.' : 'Picture';
+    return `<button class="card handout" data-handout="${esc(entry.id)}"><div><b>${esc(entry.title)}</b>`
+      + (what ? `<span class="peek">${esc(what.slice(0, 160))}</span>` : '')
+      + `<span>${esc(when(entry.at))}</span>${entry.private ? ' <span class="inv">ONLY YOU HAVE SEEN THIS</span>' : ''}</div></button>`;
+  };
+  const cards = state.snap.handouts.map(card).join('');
+  return win(`CLUES · ${state.snap.handouts.length} · TAP TO OPEN`,
+    cards || '<div class="sub">Nothing yet. Whatever the Keeper sends to this phone is kept here.</div>');
+}
+
+/**
  * Description: Draws the Party tab: the other investigators, and the way off this table.
  * Inputs: none.
  * Outputs: the HTML of the tab.
@@ -412,6 +438,9 @@ function wireRoom() {
     button.onclick = () => { state.tab = button.dataset.tab; window.scrollTo(0, 0); render(); };
   });
   app.querySelectorAll('[data-roll]').forEach(button => { button.onclick = () => openRoll(button.dataset.roll); });
+  app.querySelectorAll('[data-handout]').forEach(button => {
+    button.onclick = () => { state.openHandout = button.dataset.handout; renderOverlay(); };
+  });
   const search = document.getElementById('search');
   if (search) search.oninput = () => { state.search = search.value; render(); };
   const leave = document.getElementById('leave');
@@ -465,21 +494,25 @@ async function sendRoll(serverRolls) {
 }
 
 /**
- * Description: Draws whichever overlay is due: the roll sheet first, then what the Keeper
- * shows, or nothing.
+ * Description: Draws whichever overlay is due: the roll sheet first, then the entry of the clue
+ * file the player opened, then what the Keeper shows, or nothing. Something the Keeper sends
+ * while an entry is open waits until the player closes the entry.
  * Inputs: none.
  * Outputs: none. It skips the work when the overlay already shows the same thing, so a poll
  * never replaces a button under the player's finger.
  */
 function renderOverlay() {
   const roll = state.roll;
+  const entry = state.snap && state.snap.handouts.find(item => item.id === state.openHandout);
   const due = dueItem();
   let key = '';
   if (roll) key = JSON.stringify([roll.subject, roll.difficulty, roll.result, roll.message]);
+  else if (entry) key = `handout ${entry.id} ${Boolean(entry.gone)}`;
   else if (due) key = `shown ${due.isPrivate ? 'private' : 'public'} ${due.seq}`;
   if (key === state.overlayDrawn) return;
   state.overlayDrawn = key;
   if (roll) return renderRoll();
+  if (entry) return renderHandout(entry);
   if (due) return renderShown(due);
   overlay.innerHTML = '';
 }
@@ -602,9 +635,7 @@ function renderShown(due) {
   const shown = due.item;
   const seq = due.seq;
   const only = due.isPrivate ? '<div class="only"><span class="inv">ONLY YOU CAN SEE THIS</span></div>' : '';
-  const inner = shown.kind === 'picture'
-    ? `<div class="small">${esc((shown.slotKind || 'picture').toUpperCase())}</div><h3>${esc(shown.title)}</h3><img class="shown-pic" src="/table/pictures/${shown.pictureId}/file?seq=${seq}" alt="${esc(shown.title)}">`
-    : (shown.title ? `<h3>${esc(shown.title)}</h3>` : '') + `<div class="ra pre">${esc(shown.text)}</div>`;
+  const inner = itemHtml(shown, seq);
   overlay.innerHTML = `<div class="dim middle"><div class="panel"><div class="tb"><i></i><span>FROM THE KEEPER</span></div><div class="wb">${only}${inner}<button class="btn primary" id="close-shown">CLOSE</button></div></div></div>`;
   document.getElementById('close-shown').onclick = () => {
     if (due.isPrivate) state.seenPrivateSeq = seq;
@@ -613,6 +644,40 @@ function renderShown(due) {
     state.drawn = '';
     render();
   };
+}
+
+/**
+ * Description: Opens an entry of the clue file again, looking as it did when it arrived. A title
+ * the server made for the list is left out, because the item arrived without one.
+ * Inputs:
+ * - entry: the entry, from the room's handouts.
+ * Outputs: none.
+ */
+function renderHandout(entry) {
+  const only = entry.private ? '<div class="only"><span class="inv">ONLY YOU CAN SEE THIS</span></div>' : '';
+  const item = entry.named ? entry : Object.assign({}, entry, { title: '' });
+  overlay.innerHTML = `<div class="dim middle"><div class="panel"><div class="tb"><i></i><span>FROM THE KEEPER</span></div><div class="wb">${only}${itemHtml(item, entry.id)}<button class="btn primary" id="close-handout">CLOSE</button></div></div></div>`;
+  document.getElementById('close-handout').onclick = () => {
+    state.openHandout = null;
+    renderOverlay();
+  };
+}
+
+/**
+ * Description: Draws a text or a picture from the Keeper, for the overlay.
+ * Inputs:
+ * - item: the item, with its kind, its title, and its text or its picture.
+ * - version: a mark that makes the browser load the picture afresh for each item.
+ * Outputs: the item's HTML. A text that only repeats its title is drawn once.
+ */
+function itemHtml(item, version) {
+  if (item.kind === 'picture') {
+    return `<div class="small">${esc((item.slotKind || 'picture').toUpperCase())}</div><h3>${esc(item.title)}</h3>`
+      + (item.gone
+        ? '<div class="msg">The picture is no longer there.</div>'
+        : `<img class="shown-pic" src="/table/pictures/${item.pictureId}/file?seq=${version}" alt="${esc(item.title)}">`);
+  }
+  return (item.title && item.title !== item.text ? `<h3>${esc(item.title)}</h3>` : '') + `<div class="ra pre">${esc(item.text)}</div>`;
 }
 
 /**

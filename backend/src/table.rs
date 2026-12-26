@@ -1,5 +1,5 @@
 //! Pure rules for the play table: join codes, the Keeper's key, grading a roll, what goes to one
-//! phone only, and the report of what a campaign is still missing.
+//! phone only, the names of handouts, and the report of what a campaign is still missing.
 //!
 //! APIs:
 //! - `make_join_code`: a new six-character campaign code
@@ -10,6 +10,7 @@
 //! - `clamp_stat`: a changed hit point, Sanity, Luck or magic point value kept in range
 //! - `private_item`: a shown item marked as meant for one phone only
 //! - `private_show_line`: the feed line for an item sent to one phone, or cleared from it
+//! - `handout_title`: the name an item sent to the phones has in the clue file
 //! - `gaps_report`: the plain-text list of what a campaign is still missing
 //! - `SlotState`: one picture or sound slot as the report sees it
 
@@ -286,10 +287,29 @@ pub fn private_show_line(name: &str, item: Option<&Value>) -> String {
     }
 }
 
+/// Description: Names an item sent to the phones, so that a player can recognise it later.
+/// Inputs:
+/// - `given`: the title the item was sent with, which may be blank.
+/// - `node_title`: the title of the node the table was in, or `None` when there is none.
+/// Outputs: the given title, or else the node's title, or else `From the Keeper`.
+pub fn handout_title<'a>(given: &'a str, node_title: Option<&'a str>) -> &'a str {
+    [given.trim(), node_title.unwrap_or("").trim()]
+        .into_iter()
+        .find(|title| !title.is_empty())
+        .unwrap_or("From the Keeper")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_handout_is_named_by_its_title_then_by_the_node() {
+        assert_eq!(handout_title(" A Letter ", Some("The Pier")), "A Letter");
+        assert_eq!(handout_title("  ", Some("The Pier")), "The Pier");
+        assert_eq!(handout_title("", None), "From the Keeper");
+    }
 
     #[test]
     fn gaps_report_lists_what_is_missing_and_nothing_else() {

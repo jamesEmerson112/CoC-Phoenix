@@ -4,7 +4,7 @@
  * Contents: the base rules, windows, buttons and fields, the phone layout, the sheet's
  * parts, the overlay panel, the Keeper's desktop layout, the story map's tabs and marks, the
  * five senses of a stage, the Keeper's notes, the sound channels, the scene button,
- * sending to one phone only, the game clock, and the action timeline.
+ * sending to one phone only, the game clock, the action timeline, and the clues.
  */
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -66,7 +66,7 @@ textarea { width: 100%; resize: vertical; line-height: 1.4; }
 .moved { position: absolute; top: 3px; right: 3px; background: var(--paper); color: var(--ink); font-size: 11px; padding: 0 4px; }
 .body { padding: 4px 13px 0 11px; }
 .tabs { position: fixed; bottom: 0; left: 0; right: 0; max-width: 480px; margin: 0 auto; background: var(--ink); padding: 8px 12px 10px 10px; z-index: 5; }
-.tabs > div { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--paper); }
+.tabs > div { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border: 1px solid var(--paper); }
 .tabs button { border: 0; border-right: 1px solid var(--paper); padding: 10px 0; font-size: 12px; }
 .tabs button:last-child { border-right: 0; }
 .tabs button.on { background: var(--paper); color: var(--ink); }
@@ -330,3 +330,11 @@ button.one { font-size: 11px; padding: 2px 7px; }
 .nextup div.now { background: var(--paper); color: var(--ink); }
 .nextup span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nextup span + span { text-align: right; }
+
+/* The clue file on the phone, and the clues on the Keeper's desktop */
+.handout > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.handout .peek { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clue { border-bottom: 1px dotted var(--paper); padding: 7px 0; }
+.clue .row { margin-top: 5px; }
+.clue .seg button { padding: 3px 0; font-size: 11px; }
+.clue .row > button { flex: none; padding: 3px 9px; font-size: 11px; }
