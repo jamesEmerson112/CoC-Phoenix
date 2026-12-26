@@ -3,7 +3,8 @@
  *
  * Contents: the base rules, windows, buttons and fields, the phone layout, the sheet's
  * parts, the overlay panel, the Keeper's desktop layout, the story map's tabs and marks, the
- * five senses of a stage, the Keeper's notes, the sound channels, and the scene button.
+ * five senses of a stage, the Keeper's notes, the sound channels, the scene button, and
+ * sending to one phone only.
  */
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -274,3 +275,17 @@ body.desk { min-height: 100vh; background: repeating-conic-gradient(var(--paper)
 .scene .on { background: var(--paper); color: var(--ink); }
 .sceneplan { margin: 9px 0 0; line-height: 1.7; }
 .sceneplan .miss { border: 1px dashed var(--paper); padding: 0 5px; }
+
+/* Sending to one phone only */
+.onephones { margin-top: 10px; }
+.onephones .sec { margin-bottom: 0; padding-bottom: 3px; }
+.onephone { display: flex; gap: 8px; align-items: center; min-height: 44px; padding: 5px 4px; border-bottom: 1px dotted var(--paper); }
+.onephone > .grow { flex: 1; min-width: 0; }
+.onephone .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.onephone img { width: 34px; height: 34px; flex: none; object-fit: cover; border: 1px solid var(--paper); }
+.onephone button { flex: none; font-size: 11px; padding: 3px 7px; }
+button.one { font-size: 11px; padding: 2px 7px; }
+.slot > button.one { width: 100%; margin-top: 4px; padding: 2px 0; }
+.names { display: block; margin-top: 5px; border: 1px solid var(--paper); padding: 3px; }
+.names button { display: block; width: 100%; text-align: left; font-size: 12px; padding: 4px 6px; border: 0; }
+.only { font-size: 12px; letter-spacing: .06em; margin-bottom: 8px; }

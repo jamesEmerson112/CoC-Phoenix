@@ -1,5 +1,5 @@
-//! Pure rules for the play table: join codes, the Keeper's key, grading a roll, and the report
-//! of what a campaign is still missing.
+//! Pure rules for the play table: join codes, the Keeper's key, grading a roll, what goes to one
+//! phone only, and the report of what a campaign is still missing.
 //!
 //! APIs:
 //! - `make_join_code`: a new six-character campaign code
@@ -8,12 +8,15 @@
 //! - `grade`: a percentile roll against a value and a difficulty
 //! - `Difficulty`, `Level`, `Grade`: the inputs and result of grading
 //! - `clamp_stat`: a changed hit point, Sanity, Luck or magic point value kept in range
+//! - `private_item`: a shown item marked as meant for one phone only
+//! - `private_show_line`: the feed line for an item sent to one phone, or cleared from it
 //! - `gaps_report`: the plain-text list of what a campaign is still missing
 //! - `SlotState`: one picture or sound slot as the report sees it
 
 use crate::scenario::{Graph, Severity};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::fmt::Write;
 
 /// Description: The characters a join code is made from. Look-alike characters such as 0 and
@@ -256,9 +259,37 @@ fn line_section(out: &mut String, heading: &str, lines: &[String]) {
     }
 }
 
+/// Description: Marks an item as meant for one investigator's phone only.
+/// Inputs:
+/// - `item`: the item as every phone would get it, or null for a clear.
+/// Outputs: the same item with `private` set to true, or `None` for a clear.
+pub fn private_item(item: &Value) -> Option<Value> {
+    let mut fields = item.as_object()?.clone();
+    fields.insert("private".to_string(), Value::Bool(true));
+    Some(Value::Object(fields))
+}
+
+/// Description: Writes the feed line for an item sent to one phone, or cleared from it.
+/// Inputs:
+/// - `name`: the investigator whose phone it is.
+/// - `item`: the item the phone now holds, or `None` after a clear.
+/// Outputs: one sentence that names the investigator. It names a picture by its title, and it
+/// does not repeat a text.
+pub fn private_show_line(name: &str, item: Option<&Value>) -> String {
+    let Some(item) = item else {
+        return format!("The private item on {name}'s phone was cleared.");
+    };
+    let field = |key: &str| item.get(key).and_then(Value::as_str).unwrap_or("");
+    match field("kind") {
+        "picture" => format!("A picture was shown to {name} only: {}.", field("title")),
+        _ => format!("A text was sent to {name} only."),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn gaps_report_lists_what_is_missing_and_nothing_else() {
@@ -351,6 +382,36 @@ mod tests {
         assert_eq!(grade(96, 49, Difficulty::Regular).level, Level::Fumble);
         assert_eq!(grade(96, 50, Difficulty::Regular).level, Level::Failure);
         assert_eq!(grade(96, 70, Difficulty::Hard).level, Level::Fumble);
+    }
+
+    #[test]
+    fn a_private_item_keeps_its_shape_and_is_marked() {
+        let picture = json!({ "kind": "picture", "pictureId": "p1", "title": "Row C", "slotKind": "location" });
+        assert_eq!(
+            private_item(&picture),
+            Some(json!({ "kind": "picture", "pictureId": "p1", "title": "Row C", "slotKind": "location", "private": true }))
+        );
+        assert!(picture.get("private").is_none());
+    }
+
+    #[test]
+    fn a_private_clear_leaves_nothing() {
+        assert_eq!(private_item(&Value::Null), None);
+    }
+
+    #[test]
+    fn a_private_feed_line_names_the_investigator() {
+        let picture = private_item(&json!({ "kind": "picture", "title": "Row C" }));
+        let text = private_item(&json!({ "kind": "text", "title": "", "text": "The lamp goes out." }));
+        assert_eq!(
+            private_show_line("Mara Quill", picture.as_ref()),
+            "A picture was shown to Mara Quill only: Row C."
+        );
+        assert_eq!(private_show_line("Mara Quill", text.as_ref()), "A text was sent to Mara Quill only.");
+        assert_eq!(
+            private_show_line("Mara Quill", None),
+            "The private item on Mara Quill's phone was cleared."
+        );
     }
 
     #[test]

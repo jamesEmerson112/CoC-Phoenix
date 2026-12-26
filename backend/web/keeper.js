@@ -12,6 +12,8 @@
  *   renderNotes, renderFeed: one function for each window
  * - sceneHtml, scenePlan, setScene, followScene: setting the current node's scene in one click
  * - renderMixer, channelRow, onVolume: the window that shows what is playing
+ * - phoneRows: what each investigator's phone privately holds
+ * - oneButton: the button that sends one thing to one phone, with its list of names
  * - currentPlace: the current node and the stage it is under
  * - notesHtml: Keeper notes as paragraphs and small headings
  * - mapGroups, layoutStage, drawStageMap, mapBox, arrowTo: one stage of the story as a diagram
@@ -26,8 +28,8 @@
  * - onPaste, keepWords, keepNote: keeping a pasted or dropped picture, link or piece of text
  * - onDragStart, onDragOver, onDragLeave, onDrop, endDrag: dragging and dropping
  * - dropPlan, windowPlan: what a drop would do where the pointer is
- * - dropPicture, dropPortrait, dropOnPhones, dropOnCue, dropOnNotes: what each place does with
- *   a drop
+ * - dropPicture, dropPortrait, dropOnPhones, dropOnOnePhone, dropOnCue, dropOnNotes: what each
+ *   place does with a drop
  * - sureToReplace, markDrop, carried, droppedWords, inField: helpers of the drops
  * - readLayout, moveWindow, movedLayout, placeWindows: where the Keeper put the windows
  * - readFolded, readVolumes: the windows the Keeper folded, and each channel's volume
@@ -87,7 +89,7 @@ const DRAG_TYPE = 'application/x-phoenix';
 const SENSE_ROWS = [['sight', 'SEE'], ['hearing', 'HEAR'], ['smell', 'SMELL'], ['touch', 'FEEL'], ['taste', 'TASTE']];
 
 /** Description: The actions that change only this page, so they redraw without asking the server. */
-const LOCAL_ACTS = ['step', 'arm', 'stage', 'fold', 'resetlayout', 'playcue', 'stopcue', 'autoscene'];
+const LOCAL_ACTS = ['step', 'arm', 'stage', 'fold', 'resetlayout', 'playcue', 'stopcue', 'autoscene', 'pickone'];
 
 /** Description: The actions that ask for a second click before they throw something away. */
 const SURE_ACTS = ['delnote', 'clearpic', 'example', 'closeeditor'];
@@ -141,6 +143,7 @@ const FAINT = '#55524b';
  * - armedName: the name typed for a slot that does not exist yet.
  * - sure: what a first click asked to throw away, until the second click or another action.
  * - sureAt: when a first drop asked whether to replace a picture.
+ * - picking: the thing whose list of names is open, as picture/id or text/words, or null.
  * - drag: what a drag that began on this page is carrying, or null. It holds the kind, which is
  *   window, slot, notepic or text, and the window's name, the slot's key and picture id, the
  *   note's id, or the text.
@@ -173,6 +176,7 @@ const state = {
   armedName: null,
   sure: null,
   sureAt: 0,
+  picking: null,
   drag: null,
   layout: readLayout(),
   bust: {},
@@ -935,7 +939,7 @@ function renderNode() {
   html += sceneHtml();
   if (node.readAloud.length) html += '<div class="sec" style="margin-top:10px">READ ALOUD</div>';
   node.readAloud.forEach((text, index) => {
-    html += `<div class="ra pre" draggable="true" data-drag="text">${esc(text)}</div><button data-act="send" data-index="${index}">SEND TO THE PLAYERS' PHONES</button>`;
+    html += `<div class="ra pre" draggable="true" data-drag="text">${esc(text)}</div><button data-act="send" data-index="${index}">SEND TO THE PLAYERS' PHONES</button> ${oneButton('text', text)}`;
   });
   if (node.exits.length) html += '<div class="sec">WHAT THE INVESTIGATORS CAN DO</div>';
   for (const exit of node.exits) {
@@ -1106,7 +1110,7 @@ function renderSenses() {
     if (stage.notes) html += `<div class="pre" style="margin-top:8px">${esc(stage.notes)}</div>`;
   }
   html += '<div class="senses">';
-  const row = (line, mark) => `<p draggable="true" data-drag="text" data-text="${esc(line.text)}">${mark}${esc(line.text)}</p>`;
+  const row = (line, mark) => `<p draggable="true" data-drag="text" data-text="${esc(line.text)}">${mark}${esc(line.text)} ${oneButton('text', line.text)}</p>`;
   for (const [sense, label] of SENSE_ROWS) {
     const whole = (stage ? stage.senses : []).filter(line => line.sense === sense).map(line => row(line, ''));
     const local = here.filter(line => line.sense === sense).map(line => row(line, '<span class="inv">HERE</span> '));
@@ -1168,7 +1172,7 @@ function renderPictures() {
       + `<div class="ph ${picture.filled ? '' : 'dither'}">${inside}</div><b>${esc(picture.name)}</b><div class="sub">${esc(picture.note || picture.kind)}</div>`
       + `<div class="row"><button data-act="choose" data-slot="${esc(key)}">FILE</button>`
       + (picture.filled ? `<button data-act="showpic" data-id="${picture.id}">SHOW</button><button class="quiet" data-act="clearpic" data-slot="${esc(key)}">${state.sure === key ? 'SURE?' : 'CLEAR'}</button>` : '')
-      + '</div></div>';
+      + `</div>${picture.filled ? oneButton('picture', picture.id) : ''}</div>`;
   };
   const section = (label, list) => list.length ? `<div class="sec">${label}</div><div class="slots">${list.map(card).join('')}</div>` : '';
   const armed = state.armed && !state.armed.startsWith('note/')
@@ -1288,7 +1292,8 @@ function onVolume(event) {
 }
 
 /**
- * Description: Draws what the players' phones are showing now.
+ * Description: Draws what the players' phones are showing now, and under it what each phone
+ * privately holds.
  * Inputs: none.
  * Outputs: the window's HTML.
  */
@@ -1296,14 +1301,54 @@ function renderShown() {
   const shown = state.snap.campaign.shown;
   if (!shown) {
     return win("ON THE PLAYERS' PHONES", '<div class="sub">Nothing is being shown.</div>'
-      + '<div class="small" style="margin-top:6px">Drag a filled picture slot, a read-aloud text or a sense line here to show it.</div>');
+      + '<div class="small" style="margin-top:6px">Drag a filled picture slot, a read-aloud text or a sense line here to show it.</div>' + phoneRows());
   }
   const what = shown.kind === 'picture' ? `Picture: ${shown.title}` : shown.text;
   const picture = shown.kind === 'picture' && state.snap.pictures.find(item => item.id === shown.pictureId && item.filled);
   const thumb = picture
     ? `<img class="shown-thumb" src="/table/pictures/${picture.id}/file?v=${state.bust[`${picture.kind}/${picture.slug}`] || 0}" alt="${esc(picture.name)}">`
     : '';
-  return win("ON THE PLAYERS' PHONES", `${thumb}<div class="ra pre scroll shown-text">${esc(what)}</div><button class="quiet" data-act="clearshown">CLEAR THE PHONES</button>`);
+  return win("ON THE PLAYERS' PHONES", `${thumb}<div class="ra pre scroll shown-text">${esc(what)}</div><button class="quiet" data-act="clearshown">CLEAR THE PHONES</button>${phoneRows()}`);
+}
+
+/**
+ * Description: Draws one row for each investigator, with what their phone alone holds and a
+ * button that clears it. Something dropped on a row goes to that phone only.
+ * Inputs: none.
+ * Outputs: the HTML of the rows, or nothing while nobody has joined.
+ * Constraints: a row does not carry the class who, because a picture dropped on that class is
+ * filed as a portrait.
+ */
+function phoneRows() {
+  const row = investigator => {
+    const held = investigator.privateShown;
+    const picture = held && held.kind === 'picture' && state.snap.pictures.find(item => item.id === held.pictureId && item.filled);
+    const thumb = picture
+      ? `<img draggable="false" src="/table/pictures/${picture.id}/file?v=${state.bust[`${picture.kind}/${picture.slug}`] || 0}" alt="">`
+      : '';
+    const what = !held ? 'Nothing private.' : held.kind === 'picture' ? `Picture: ${held.title}` : held.text;
+    return `<div class="onephone" data-phone="${investigator.id}">${thumb}<div class="grow"><b>${esc(investigator.name)}</b><div class="sub" title="${esc(what)}">${esc(what)}</div></div>`
+      + (held ? `<button class="quiet" data-act="clearone" data-to="${investigator.id}">CLEAR</button>` : '') + '</div>';
+  };
+  const rows = state.snap.investigators.map(row).join('');
+  return rows ? `<div class="onephones"><div class="sec">ONE PHONE ONLY · DROP ON A NAME</div>${rows}</div>` : '';
+}
+
+/**
+ * Description: Draws the button that sends one picture or text to one investigator's phone. A
+ * click opens a list of names under it, and a click on a name sends.
+ * Inputs:
+ * - kind: picture or text.
+ * - value: the picture slot's id, or the words to send.
+ * Outputs: the HTML, made of elements that may sit inside a paragraph.
+ */
+function oneButton(kind, value) {
+  const item = `${kind}/${value}`;
+  const open = state.picking === item;
+  const names = state.snap.investigators.map(investigator =>
+    `<button data-act="sendone" data-to="${investigator.id}" data-${kind}="${esc(value)}">${esc(investigator.name)}</button>`).join('');
+  return `<button class="one ${open ? 'primary' : ''}" data-act="pickone" data-item="${esc(item)}" title="Send this to one investigator's phone only">ONE…</button>`
+    + (open ? `<span class="names">${names || '<span class="sub">Nobody has joined yet.</span>'}</span>` : '');
 }
 
 /**
@@ -1367,6 +1412,7 @@ async function act(name, data, target) {
   state.message = '';
   state.messageSeen = '';
   if (!SURE_ACTS.includes(name)) state.sure = null;
+  if (name !== 'pickone') state.picking = null;
   labelEditor();
   try {
     if (name === 'key') {
@@ -1415,6 +1461,17 @@ async function act(name, data, target) {
       await api('POST', `${base}/show`, { kind: 'text', title: '', text: node.readAloud[Number(data.index)] });
     } else if (name === 'sendtext') {
       await api('POST', `${base}/show`, { kind: 'text', title: '', text: data.text });
+    } else if (name === 'pickone') {
+      state.picking = state.picking === data.item ? null : data.item;
+    } else if (name === 'sendone') {
+      const one = state.snap.investigators.find(investigator => investigator.id === data.to);
+      if (!one) throw new Error('That investigator is not at this table, so nothing was sent.');
+      const item = data.picture ? { kind: 'picture', pictureId: data.picture } : { kind: 'text', title: '', text: data.text };
+      await api('POST', `${base}/show`, Object.assign(item, { investigatorId: one.id }));
+      state.message = `Sent to ${one.name} only.`;
+    } else if (name === 'clearone') {
+      if (!data.to) throw new Error('No investigator was named, so nothing was cleared.');
+      await api('POST', `${base}/show`, { kind: 'clear', investigatorId: data.to });
     } else if (name === 'resetlayout') {
       state.layout = DEFAULT_LAYOUT.map(column => column.slice());
       localStorage.removeItem(SAVED_LAYOUT);
@@ -1468,6 +1525,10 @@ async function act(name, data, target) {
         const shown = state.snap.campaign.shown;
         const picture = state.snap.pictures.find(item => `${item.kind}/${item.slug}` === data.slot);
         if (shown && shown.kind === 'picture' && picture && shown.pictureId === picture.id) await api('POST', `${base}/show`, { kind: 'clear' });
+        for (const one of state.snap.investigators) {
+          const held = one.privateShown;
+          if (picture && held && held.pictureId === picture.id) await api('POST', `${base}/show`, { kind: 'clear', investigatorId: one.id });
+        }
         await api('DELETE', `${base}/pictures/${data.slot}/file`);
       }
     } else if (name === 'savecue') {
@@ -1738,7 +1799,9 @@ function endDrag() {
  * Outputs: null when a drop here does nothing. Otherwise an object with run, the function that
  * does the drop, and the place to mark: either on, the element the drop lands on, or column and
  * next, the column a window would move to and the window it would sit above.
- * Constraints: run reads the dropped data, so it must be called inside the drop event.
+ * Constraints: run reads the dropped data, so it must be called inside the drop event. A drop
+ * among the rows for one phone never counts as a drop on the phones window, so that a near miss
+ * does not send a private thing to everyone.
  */
 function dropPlan(event) {
   const kind = carried(event);
@@ -1766,6 +1829,12 @@ function dropPlan(event) {
   if (kind === 'file' && note) {
     const key = note.dataset.slot;
     return { on: note, run: () => dropPicture(event, drag, key) };
+  }
+  if (at.closest('.onephones')) {
+    const row = at.closest('.onephone');
+    if (!row || kind === 'file') return null;
+    const id = row.dataset.phone;
+    return { on: row, run: () => dropOnOnePhone(event, drag, id) };
   }
   if (phones && kind !== 'file') return { on: phones, run: () => dropOnPhones(event, drag) };
   if (cue && words) {
@@ -1874,6 +1943,26 @@ function dropOnPhones(event, drag) {
     return render();
   }
   act('sendtext', { text });
+}
+
+/**
+ * Description: Sends what was dropped on an investigator's row of the phones window to that
+ * investigator's phone only: a filled picture slot, or a piece of text.
+ * Inputs:
+ * - event: the drop event.
+ * - drag: what this page was dragging, or null.
+ * - id: the investigator's id.
+ * Outputs: none.
+ * Constraints: a note's picture is refused, because the server shows slot pictures only.
+ */
+function dropOnOnePhone(event, drag, id) {
+  if (drag && drag.kind === 'slot') return act('sendone', { to: id, picture: drag.id });
+  const text = droppedWords(event, drag).text;
+  if (text) return act('sendone', { to: id, text });
+  state.message = drag && drag.kind === 'notepic'
+    ? 'A note\'s picture cannot go to a phone. Drop it on a picture slot, then drag that slot here.'
+    : 'That drag carried no text.';
+  render();
 }
 
 /**

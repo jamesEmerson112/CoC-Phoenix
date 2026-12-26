@@ -9,11 +9,15 @@
  *   screen and moving in and out of the room
  * - poll, render, renderTop, renderSheet, renderSkills, renderHistory, renderParty: the room
  * - openRoll, sendRoll: the roll sheet
+ * - noteArrivals, latestItem, dueItem, heldItems, readArrived: which of the Keeper's two items,
+ *   public or private, arrived last and which is open
  * - renderShown: the overlay for what the Keeper shows
  */
 
 const SAVED_INVESTIGATOR = 'phoenix.investigator';
 const SAVED_SEEN = 'phoenix.seenSeq';
+const SAVED_SEEN_PRIVATE = 'phoenix.seenPrivateSeq';
+const SAVED_ARRIVED = 'phoenix.arrived';
 const POLL_MS = 2000;
 const BADGE_MS = 6000;
 
@@ -28,6 +32,8 @@ const state = {
   roll: null,
   overlayDrawn: '',
   seenSeq: Number(localStorage.getItem(SAVED_SEEN) || 0),
+  seenPrivateSeq: Number(localStorage.getItem(SAVED_SEEN_PRIVATE) || 0),
+  arrived: readArrived(),
   join: { code: '', info: null, message: '' },
 };
 
@@ -224,22 +230,30 @@ function leaveRoom() {
  */
 function forgetSeen() {
   state.seenSeq = 0;
+  state.seenPrivateSeq = 0;
+  state.arrived = { shownSeq: 0, privateSeq: 0, last: 'public' };
   localStorage.removeItem(SAVED_SEEN);
+  localStorage.removeItem(SAVED_SEEN_PRIVATE);
+  localStorage.removeItem(SAVED_ARRIVED);
 }
 
 /**
  * Description: Fetches the room and redraws when something changed.
  * Inputs: none.
  * Outputs: none.
+ * Constraints: a reply for a seat this phone has left is dropped, so that its private item is
+ * never drawn for the next seat.
  */
 async function poll() {
+  const seat = state.investigatorId;
   let snap;
   try {
-    snap = await api('GET', `/table/play/${state.investigatorId}`);
+    snap = await api('GET', `/table/play/${seat}`);
   } catch (error) {
-    if (error.status === 404) leaveRoom();
+    if (error.status === 404 && seat === state.investigatorId) leaveRoom();
     return;
   }
+  if (seat !== state.investigatorId) return;
   const before = state.snap ? state.snap.me : null;
   if (before) {
     for (const field of ['hp', 'sanity', 'luck', 'mp']) {
@@ -248,6 +262,7 @@ async function poll() {
     }
   }
   state.snap = snap;
+  noteArrivals();
   render();
 }
 
@@ -293,7 +308,8 @@ function renderTop() {
     const badge = moved ? `<span class="moved">${moved.delta > 0 ? '+' : '−'}${Math.abs(moved.delta)}</span>` : '';
     return `<div><small>${label}</small><b>${value}</b>${max === null ? '' : `<i> /${max}</i>`}${badge}</div>`;
   };
-  const again = state.snap.shown && state.snap.shownSeq <= state.seenSeq
+  const latest = latestItem();
+  const again = latest && latest.seq <= latest.seen
     ? '<button id="again" style="padding:0 6px;font-size:11px">FROM THE KEEPER</button>' : `<span>${esc(firstName(me.name))}</span>`;
   return '<div class="top">'
     + `<div class="bar"><span>PHOENIX/OS · ${esc(state.snap.campaignName.toUpperCase())}</span>${again}</div>`
@@ -399,7 +415,13 @@ function wireRoom() {
   const leave = document.getElementById('leave');
   if (leave) leave.onclick = leaveRoom;
   const again = document.getElementById('again');
-  if (again) again.onclick = () => { state.seenSeq = 0; renderOverlay(); };
+  if (again) {
+    again.onclick = () => {
+      if (latestItem().isPrivate) state.seenPrivateSeq = 0;
+      else state.seenSeq = 0;
+      renderOverlay();
+    };
+  }
 }
 
 /**
@@ -448,16 +470,15 @@ async function sendRoll(serverRolls) {
  * never replaces a button under the player's finger.
  */
 function renderOverlay() {
-  const snap = state.snap;
   const roll = state.roll;
-  const showing = snap && snap.shown && snap.shownSeq > state.seenSeq;
+  const due = dueItem();
   let key = '';
   if (roll) key = JSON.stringify([roll.subject, roll.difficulty, roll.result, roll.message]);
-  else if (showing) key = `shown ${snap.shownSeq}`;
+  else if (due) key = `shown ${due.isPrivate ? 'private' : 'public'} ${due.seq}`;
   if (key === state.overlayDrawn) return;
   state.overlayDrawn = key;
   if (roll) return renderRoll();
-  if (showing) return renderShown();
+  if (due) return renderShown(due);
   overlay.innerHTML = '';
 }
 
@@ -500,20 +521,93 @@ function renderRoll() {
 }
 
 /**
- * Description: Draws what the Keeper is showing: read-aloud text or a picture.
+ * Description: Notes which of the two items, public or private, arrived last, and keeps it on
+ * this phone, so that a reload does not forget it.
+ * Inputs: none. It reads the room as the server last sent it.
+ * Outputs: none.
+ * Constraints: the two items are counted apart, so when both are new in one reply the phone
+ * cannot tell their order. The private one then counts as the last.
+ */
+function noteArrivals() {
+  const snap = state.snap;
+  const before = state.arrived;
+  if (snap.shownSeq === before.shownSeq && snap.privateShownSeq === before.privateSeq) return;
+  let last = before.last;
+  if (snap.shown && snap.shownSeq > before.shownSeq) last = 'public';
+  if (snap.privateShown && snap.privateShownSeq > before.privateSeq) last = 'private';
+  state.arrived = { shownSeq: snap.shownSeq, privateSeq: snap.privateShownSeq, last };
+  localStorage.setItem(SAVED_ARRIVED, JSON.stringify(state.arrived));
+}
+
+/**
+ * Description: Finds the item that the FROM THE KEEPER button reopens.
  * Inputs: none.
+ * Outputs: the entry from heldItems that arrived last, or undefined when the phone holds none.
+ */
+function latestItem() {
+  return heldItems()[0];
+}
+
+/**
+ * Description: Finds the item that should be open over the sheet now. With two items not closed
+ * yet, the later one opens first, and closing it opens the other.
+ * Inputs: none.
+ * Outputs: the entry from heldItems, or undefined when the player has closed them all.
+ */
+function dueItem() {
+  return heldItems().find(held => held.seq > held.seen);
+}
+
+/**
+ * Description: Lists the Keeper's items this phone holds, the one that arrived last first.
+ * Inputs: none.
+ * Outputs: up to two entries, each with the item, its sequence number (seq), the last number
+ * the player closed (seen), and whether only this phone has it (isPrivate).
+ */
+function heldItems() {
+  const snap = state.snap;
+  if (!snap) return [];
+  const everyone = { item: snap.shown, seq: snap.shownSeq, seen: state.seenSeq, isPrivate: false };
+  const mine = { item: snap.privateShown, seq: snap.privateShownSeq, seen: state.seenPrivateSeq, isPrivate: true };
+  const ordered = state.arrived.last === 'private' ? [mine, everyone] : [everyone, mine];
+  return ordered.filter(held => held.item);
+}
+
+/**
+ * Description: Reads which item arrived last, as this phone remembers it.
+ * Inputs: none.
+ * Outputs: the last sequence number that arrived for the public and for the private item, and
+ * which of the two arrived last.
+ */
+function readArrived() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SAVED_ARRIVED));
+    if (saved) return saved;
+  } catch (ignored) {
+    localStorage.removeItem(SAVED_ARRIVED);
+  }
+  return { shownSeq: 0, privateSeq: 0, last: 'public' };
+}
+
+/**
+ * Description: Draws what the Keeper is showing: read-aloud text or a picture. An item that
+ * only this phone has says so.
+ * Inputs:
+ * - due: the entry to draw, from dueItem.
  * Outputs: none.
  */
-function renderShown() {
-  const shown = state.snap.shown;
-  const seq = state.snap.shownSeq;
+function renderShown(due) {
+  const shown = due.item;
+  const seq = due.seq;
+  const only = due.isPrivate ? '<div class="only"><span class="inv">ONLY YOU CAN SEE THIS</span></div>' : '';
   const inner = shown.kind === 'picture'
     ? `<div class="small">${esc((shown.slotKind || 'picture').toUpperCase())}</div><h3>${esc(shown.title)}</h3><img class="shown-pic" src="/table/pictures/${shown.pictureId}/file?seq=${seq}" alt="${esc(shown.title)}">`
     : (shown.title ? `<h3>${esc(shown.title)}</h3>` : '') + `<div class="ra pre">${esc(shown.text)}</div>`;
-  overlay.innerHTML = `<div class="dim middle"><div class="panel"><div class="tb"><i></i><span>FROM THE KEEPER</span></div><div class="wb">${inner}<button class="btn primary" id="close-shown">CLOSE</button></div></div></div>`;
+  overlay.innerHTML = `<div class="dim middle"><div class="panel"><div class="tb"><i></i><span>FROM THE KEEPER</span></div><div class="wb">${only}${inner}<button class="btn primary" id="close-shown">CLOSE</button></div></div></div>`;
   document.getElementById('close-shown').onclick = () => {
-    state.seenSeq = seq;
-    localStorage.setItem(SAVED_SEEN, String(seq));
+    if (due.isPrivate) state.seenPrivateSeq = seq;
+    else state.seenSeq = seq;
+    localStorage.setItem(due.isPrivate ? SAVED_SEEN_PRIVATE : SAVED_SEEN, String(seq));
     state.drawn = '';
     render();
   };
