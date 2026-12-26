@@ -194,6 +194,11 @@ ACTION. Ending after 84.2 seconds added one minute to the game clock.
 **The pages' running numbers.** The scripts of both pages were run in Node against simulated
 replies up to 0.4 seconds late. The clock never stepped back and never passed a due action.
 
-**Not checked.** Neither page was opened in a real browser or on a phone, so the layout, the look
-of the YOUR ACTION banner and the clicks themselves are untested. The new scripts passed only a
-syntax check and the simulation above.
+**The pages' scripts, in Node.** Both complete pages' scripts were also run against the running server
+with a small stand-in for the browser's page. The run pressed the buttons of a whole encounter: start,
+add, NEXT, DELAY, DONE, RUN, the numbers, HIDDEN, REMOVE and END. The phone showed `???` for the hidden
+actor, YOUR ACTION when its investigator was due, and no banner after DONE. The windows also appeared
+for a browser that had saved its window places before CLOCK and TIMELINE existed.
+
+**Not checked.** Neither page was opened in a real browser or on a phone, so the layout, the look of
+the YOUR ACTION banner and real clicks and typing are untested.

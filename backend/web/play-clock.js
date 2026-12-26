@@ -26,7 +26,7 @@ const HOLD_MS = 1000;
  * - run: which run of which encounter is being counted.
  * - offset: what the clock showed at zero on the browser's own timer, by the best reply so far.
  * - id, shown: the encounter being shown and the last time written for it.
- * - asked: the stop the server was last asked about.
+ * - asked: the moment on the clock that the server was last asked about.
  */
 const encounter = { now: null, timer: null, run: '', offset: 0, id: null, shown: 0, asked: '' };
 
@@ -62,7 +62,8 @@ function takeEncounter(snap) {
 
 /**
  * Description: Draws the YOUR ACTION banner and the next few actors, and starts the timer that
- * does so again. It asks the server at once when the clock reaches a stop.
+ * does so again. It asks the server at once when the clock reaches a stop or this investigator's
+ * action.
  * Inputs: none.
  * Outputs: none.
  * Constraints: only the server says that an action is due, because a hidden actor this phone knows
@@ -86,7 +87,9 @@ function tickEncounter() {
     html = (live.mine && live.mine.due ? '<div class="yourturn">YOUR ACTION</div>' : '')
       + `<div class="nextup"><div><span>${live.running ? 'RUNNING' : 'STOPPED'}${mine ? ` · ${mine}` : ''}</span><span></span><span>${seconds(now)}</span></div>`
       + `${live.next.map(row).join('')}</div>`;
-    const asked = live.running && live.stopsAtMs !== null && now >= live.stopsAtMs ? `${live.id}/${live.stopsAtMs}` : '';
+    const reached = [live.stopsAtMs, live.mine && !live.mine.due ? live.mine.nextMs : null]
+      .find(moment => moment !== null && now >= moment);
+    const asked = live.running && reached !== undefined ? `${live.id}/${reached}` : '';
     if (asked && asked !== encounter.asked) {
       encounter.asked = asked;
       poll();
