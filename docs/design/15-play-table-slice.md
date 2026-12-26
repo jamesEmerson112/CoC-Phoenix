@@ -82,27 +82,115 @@ file's bytes when it applies it, and refuses to start if a file it has applied h
 
 `/keeper` is a desktop of windows in Style A.
 
-![The Keeper's screen with the example story, three filled picture slots and two investigators](img/15-keeper-screen.png)
+![The Keeper's screen with the example story, with the NOTES window folded](img/15-keeper-screen.png)
 
 | Window | What it does |
 |---|---|
-| STORY.MAP | The story's nodes as a diagram, and as a list under it, grouped by stage. The current node is inverted. A solid line is an action, a dashed line is a roll result, and a faint line leads back to an earlier node. A story with many nodes in one row gets a diagram wider than the window, which scrolls sideways and keeps the current node in view. Clicking a node moves the table there. |
-| NODE | The current node: read-aloud text with a button that sends it to every phone, the Keeper's notes, Sanity checks, rolls with their results, and the actions the investigators can take. Clicking an action or a linked roll result moves the table to that node. |
-| SENSES | The stage the table is in, described through the five senses: what the investigators see, hear, smell, feel and taste. It changes when the table moves into another stage. A line marked HERE belongs to the current node only. A sense the story has not written shows as an empty placeholder. Nothing in this window is sent to the phones. |
+| STORY.MAP | One stage of the story as a diagram, with that stage's nodes as a list under it. A tab for each stage chooses the stage. The map shows the stage the table is in until another tab is clicked, and it goes back to following the table when a node or an action is clicked. The current node is inverted, and a node that can be reached from it has a thick outline. Clicking a node moves the table there. §3.1 says how a stage is drawn. |
+| NODE | The current node: read-aloud text with a button that sends it to every phone, the actions the investigators can take, the Keeper's notes, Sanity checks, and rolls with their results. Clicking an action or a linked roll result moves the table to that node. |
+| SENSES | The stage the table is in, described through the five senses: what the investigators see, hear, smell, feel and taste. It changes when the table moves into another stage. A line marked HERE belongs to the current node only. A sense the story has not written shows as an empty placeholder. Nothing in this window reaches the phones unless a line is dragged onto ON THE PLAYERS' PHONES. |
 | TABLE.DAT | One row for each investigator, with − and + under hit points, Sanity, Luck and magic points. The step is 1, 5 or 10. A row is dim while that phone is not connected. |
-| PICTURES | The picture slots. The slots the current node names come first. §5.2 says how to fill one. SHOW puts a filled picture on every phone. |
-| SOUND | The music and sound slots, each with a field for a link. PLAY plays it on the Keeper's computer. Music loops and a sound effect plays once, and one of each can play together. |
-| NOTES | Links, text and pictures kept for later. They belong to no campaign, so every campaign shows the same notes. Type a title, a link or some text and press KEEP THIS NOTE. Pasting a picture, a link or some text anywhere outside a field makes a new note, unless a picture slot is selected. A picture can be added to a note with its button, by pasting while the note is selected, or by dropping a file on it. DELETE asks for a second click. |
-| ON THE PLAYERS' PHONES | What the phones are showing now, with a button that clears it. |
+| PICTURES | The picture slots. The slots the current node names come first. §5.2 says how to fill one. SHOW puts a filled picture on every phone. CLEAR empties a slot on the second click. Emptying the slot whose picture is on the phones clears the phones as well. A slot's picture is loaded when the slot is scrolled near, so a campaign with many pictures opens quickly. |
+| SOUND | The music and sound slots, each with a field for a link. A web address typed without `https://` in front, such as `youtu.be/…`, is completed. PLAY plays it on the Keeper's computer. Music loops and a sound effect plays once, and one of each can play together. |
+| NOTES | Links, text and pictures kept for later. They belong to no campaign, so every campaign shows the same notes. Type a title, a link or some text and press KEEP THIS NOTE. Pasting a link or some text anywhere outside a field makes a new note. A pasted picture goes into the selected slot or note, and makes a new note when nothing is selected. A picture can be added to a note with its button, by pasting while the note is selected, or by dropping a file on it. DELETE asks for a second click. |
+| ON THE PLAYERS' PHONES | What the phones are showing now, with a button that clears it. A picture is shown small above its name. A filled picture slot, read-aloud text or a sense line dragged onto this window is shown on the phones. |
 | FEED.LOG | What has happened: joins, rolls, changes to the numbers, node moves. |
 
 The menu bar has three buttons. WHAT IS MISSING lists every empty slot and every thin node.
 STORY FILE opens the story's text for editing and import. CAMPAIGNS goes back to the list, where
 a campaign is created, with the example story if wanted.
 
-The screen asks the server for the campaign's state every two seconds.
+The story file editor does not throw text away on one click. LOAD THE EXAMPLE over text that is
+already there, and CLOSE with text that has not been imported, each ask for a second click.
+Escape closes the other panels and leaves the editor open. If the server starts again with a
+new key while a panel is open, the key prompt is drawn above the panel, so the key can be typed
+without closing the editor.
+
+The screen has three columns. Until a window is moved, the left one holds NODE and PICTURES.
+The middle one, the widest, holds STORY.MAP, TABLE.DAT and NOTES. The right one holds whatever
+is playing, then ON THE PLAYERS' PHONES, SENSES, SOUND and FEED.LOG. On a screen wider than 1100
+pixels each column scrolls on its own, and the menu bar and the bar at the bottom stay in place.
+A narrower screen has two columns, and one under 720 pixels has a single column, and there the
+whole page scrolls.
+Moving the table to another node puts the left column back at its top, and on a narrower
+screen the page, so the new node's read-aloud text is in view.
+
+Clicking a window's title bar folds the window down to that bar, and clicking it again opens it.
+The browser remembers which windows are folded.
+
+Dragging a window by its title bar moves it. While it is dragged, each column shows a dashed
+outline, and a box that says MOVE HERE shows where the window would land: above the window under
+the pointer, or at the end of a column. The browser remembers the places, so another computer
+keeps its own. Once a window has moved, the bar at the bottom has a RESET THE WINDOWS button that
+puts every window back as the paragraph above describes. The window that holds whatever is
+playing stays at the top of the right column. §3.2 lists what else can be dragged.
+
+The screen asks the server for the campaign's state every two seconds. When the server does not
+answer, the bar at the bottom says so until it answers again. Any other message in that bar
+goes away after ten seconds. A window that is redrawn keeps the text being typed in it and how
+far its lists are scrolled.
+
+Pressing Enter in a one-line field does what the button beside it does: it saves a sound slot's
+link, adds a slot, keeps a note, or creates a campaign once a name is typed. A new slot's name
+needs at least one letter or digit.
+
+A link inside a note opens without selecting the note. Text pasted into a field goes into the
+field, even when the clipboard also holds a picture of that text.
+
+A long word or a long web address breaks across lines inside its window. A campaign name or a
+message too long for its bar is cut short with three dots, and the whole text shows when the
+pointer rests on it, so the three buttons of the menu bar stay on the screen.
+
+### 3.1 How a stage is drawn
+
+A stage is drawn around its hub, the node that the most other nodes of the stage lead to. The
+nodes written before the hub sit in rows above it. The nodes written after it sit in at most
+five columns under it, and a new column starts at each node the hub leads to. Nothing in the
+story file has to say which node is the hub.
+
+- A bright line joins a node to the next scene. A faint arrow is any other link. A dashed line
+  is a roll result.
+- A filled corner on a box means the node leads back to the hub. A hollow corner means it leads
+  to the node after the hub that the most nodes lead to, which is usually the way out of the
+  stage. These two links are drawn as marks because their lines would cover the map.
+- A link that leaves the stage ends at a dashed box. Clicking the box opens the other stage's
+  map. It does not move the table.
+
+A story in which no stage has eight nodes and a node that five others lead to is drawn whole, in
+rows by distance from the start, with no tabs. In that drawing a solid line is an action, a
+dashed line is a roll result, and a faint line leads back to an earlier node. A diagram wider
+than the window scrolls sideways and keeps the current node in view.
 
 ---
+
+### 3.2 Dragging and dropping
+
+Every button still does what it did. Dragging is a second way to do the same things. The place a
+drop would land on shows a dashed outline while the pointer is over it.
+
+| Drag this | Onto this | What happens |
+|---|---|---|
+| A filled picture slot | ON THE PLAYERS' PHONES | The picture is shown on every phone, as SHOW does. |
+| Read-aloud text or a sense line | ON THE PLAYERS' PHONES | The text is sent to every phone. |
+| Text selected anywhere, in this page or in another program | ON THE PLAYERS' PHONES | The text is sent to every phone. |
+| A filled picture slot, or a note's picture | Another picture slot | The picture is copied into that slot. The first one keeps its picture. |
+| A picture file, a filled slot, or a note's picture | An investigator's row in TABLE.DAT | The picture is filed as that investigator's portrait. |
+| A picture file | A picture slot or a note | The picture is filed there. |
+| A picture file, a link or some text | The NOTES window | It is kept as a new note. |
+| A link | A sound slot | The link is saved, as SAVE does. |
+
+A drop on a slot or a note that already has a picture does not replace it at once. The bar at the
+bottom asks for the drop again, and a second drop on the same place within ten seconds replaces
+the picture. A note's picture cannot be dropped on the phones window, because the server shows
+slot pictures only: drop it on a slot first. A link or text dropped on a field goes into the
+field, as in any page. A file or a link dropped anywhere else is refused with a message, so the
+browser does not leave the page to open it.
+
+The windows are not redrawn while something from the page is being dragged, because redrawing
+the thing being dragged would end the drag. What the server sent in the meantime is drawn when
+the drag ends. The nodes of the story map cannot be dragged, since a click on one moves the
+table. Dragging works with a mouse or a trackpad, not on a touch screen, so the phone view has
+none of it.
 
 ## 4. The player's phone
 
@@ -196,6 +284,10 @@ so a pasted picture only has to be put in the right one.
 
 **On the Keeper's screen.** Click a slot, then press Ctrl+V, or Cmd+V on a Mac, with a picture
 on the clipboard. A file can also be dropped on a slot, or chosen with the slot's FILE button.
+A drop on a slot that already has a picture asks for the drop a second time. §3.2 lists the
+other things that can be dropped on a slot.
+Once a picture is filed the slot is no longer selected, so a second paste does not replace it.
+Clicking a selected slot again also clears the selection.
 ADD A SLOT at the bottom of the window makes a slot the story does not name.
 
 **With Claude.** Save the pictures into a folder, such as `backend/private/pictures/my-story/`,
@@ -364,8 +456,47 @@ Tried on 2026-12-24, on Windows, with the server and both screens on one compute
 - The second story, from rough notes to a running campaign, with `tools/table.sh` alone.
 - `tools/run-table.sh`, against the project's own database, listening on this computer only.
 
+Tried on 2026-12-25, after the Keeper's screen was rearranged into three columns with a map for
+each stage, on Windows, with the server listening on this computer only:
+
+- `cargo test`: 209 tests pass. No Rust file changed that day.
+- The Kashima story: the map of each of its three stages, and every window drawn at each of its
+  111 nodes, with the table itself left where it was.
+- 4,200 generated stories, with stages of 1 to 60 nodes, a hub first, last or absent, nodes under
+  no stage, and links across stages, to missing nodes and to the node itself: every one drew
+  with one box for each node, no box over another and none outside the drawing.
+- A story whose every text carried HTML: none of it reached the page as markup.
+- A story, slots, notes and a campaign name made of 180-letter words and 220-letter addresses,
+  at 1280, 1000 and 700 pixels wide: no window grew wider than its column, and the menu bar kept
+  its buttons.
+- A campaign with no story, and a story with no nodes: every window drew.
+- 1,500 requests for the campaign in a row: the page's element count did not change and its
+  memory did not grow.
+- On the example campaign, with a phone-sized tab beside the Keeper's: a phone connecting, a
+  change to hit points, read-aloud text, a picture shown and then emptied from its slot, the two
+  clicks that empty a slot and delete a note, the story file editor's second click, a refused
+  key with a panel open, a link typed without `https://`, Enter in the fields, and the screen at
+  1110, 1000 and 700 pixels wide.
+- Dragging, with the mouse driven for real in the browser, on the example campaign: a window
+  moved into another column, to the top of a column, to the end of one and into an empty one,
+  at 1292 and at 700 pixels wide; a click on a title bar still folding the window; RESET THE
+  WINDOWS; a filled slot onto the phones window; read-aloud text onto the phones window; a slot
+  onto an empty slot; a slot onto a filled slot, which asked for the second drop and replaced
+  the picture on it; a note's picture onto a slot and onto the phones window, which refused it;
+  and a slot onto an investigator's row.
+- Dragging, with scripted events standing in for another program: a link and a bare
+  `youtu.be/…` address onto a sound slot, plain text onto a sound slot, which refused it; a
+  link, text and a picture file onto the NOTES window; a picture file onto an investigator's
+  row, onto a filled slot and onto a note with a picture; a file and a link dropped on no
+  target; and a link over a field, which was left to the field.
+- A window's places after a reload, places saved in a broken or outdated form, a window that is
+  not redrawn while something is dragged, and a drag that never ended being cleared by the next
+  press of the mouse.
+
 Not tried:
 
+- **Enter in the new picture slot's name.** It opens the file chooser, which a script cannot
+  drive.
 - **A real phone.** The phone view was only seen in a desktop browser set to a phone's size.
 - **A second device on the network.** The server was started on the local network address, and
   the phone view was loaded from `http://192.168.1.20:8080/play` in a browser on the same
@@ -374,6 +505,10 @@ Not tried:
 - **A real paste, a real drop, and the file chooser.** The three ways of filing a picture were
   driven by scripted events in the browser, and all three filed the picture. Nobody has pressed
   Ctrl+V with a copied picture, dragged a file from a folder, or picked one in the chooser.
+- **A drag from another program.** Nobody has dragged a link from the address bar, text from
+  another window, or a picture from a web page onto the Keeper's screen. Those drops were
+  scripted. Drags that begin and end inside the page were done with the mouse.
+- **Dragging in Safari or Firefox.** Every drag was tried in one Chromium browser.
 - **A Mac.** Nothing in the slice is specific to Windows, but it was not run on one.
 - **YouTube from the network address.** Playback worked from `localhost` and from `127.0.0.1`.
   The Keeper's screen should be opened at `localhost`, as the server's printed address says.

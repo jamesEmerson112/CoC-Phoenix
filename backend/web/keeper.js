@@ -4,45 +4,166 @@
  * the feed.
  *
  * Contents:
- * - start, poll, render: the page's loop
+ * - start, onKey, poll, render: the page's loop and its keys
+ * - ageMessage: when the taskbar's message goes away
+ * - keepTyping, restoreTyping: what a redrawn window keeps
  * - renderLobby: choosing or creating a campaign
  * - renderMap, renderNode, renderSenses, renderTable, renderPictures, renderSounds, renderShown,
  *   renderNotes, renderFeed: one function for each window
  * - currentPlace: the current node and the stage it is under
  * - notesHtml: Keeper notes as paragraphs and small headings
- * - layoutMap, centreMap: placing the diagram's nodes and keeping the current one in view
+ * - mapGroups, layoutStage, drawStageMap, mapBox, arrowTo: one stage of the story as a diagram
+ *   around its hub
+ * - drawRowMap, layoutMap: a small story as a diagram in rows
+ * - nodeLinks: the nodes a node leads to
+ * - centreMap: keeping the current node in view
  * - act: every button's action, by name
  * - uploadPicture, playCue: filling a picture slot or a note, and playing a sound slot
- * - keepNote: keeping a pasted picture, link or piece of text as a new note
- * - openEditor, importStory: the story file editor
+ * - onPaste, keepWords, keepNote: keeping a pasted or dropped picture, link or piece of text
+ * - onDragStart, onDragOver, onDragLeave, onDrop, endDrag: dragging and dropping
+ * - dropPlan, windowPlan: what a drop would do where the pointer is
+ * - dropPicture, dropPortrait, dropOnPhones, dropOnCue, dropOnNotes: what each place does with
+ *   a drop
+ * - sureToReplace, markDrop, carried, droppedWords, inField: helpers of the drops
+ * - readLayout, moveWindow, movedLayout, placeWindows: where the Keeper put the windows
+ * - readFolded: the windows the Keeper folded
+ * - openEditor, importStory, labelEditor: the story file editor
  * - openGaps: the list of what the campaign is still missing
  */
 
+/**
+ * Description: The names under which the browser keeps the key, the open campaign, the folded
+ * windows and the places of the windows.
+ */
 const SAVED_KEY = 'phoenix.keeperKey';
 const SAVED_CAMPAIGN = 'phoenix.campaign';
+const SAVED_FOLDED = 'phoenix.folded';
+const SAVED_LAYOUT = 'phoenix.layout';
+
+/** Description: How often the page asks the server for the campaign, in milliseconds. */
 const POLL_MS = 2000;
+
+/** Description: The least width of a map drawn in rows, and the room one box takes in a row. */
 const MAP_WIDTH = 560;
 const MAP_BOX_ROOM = 104;
+
+/** Description: The largest picture a slot takes, in bytes. The server has the same limit. */
 const MAX_PICTURE_BYTES = 16 * 1024 * 1024;
+
+/** Description: The campaign's windows, each drawn into the element with the id w- and its name. */
 const WINDOWS = ['map', 'table', 'notes', 'node', 'senses', 'pictures', 'sounds', 'shown', 'feed'];
+
+/** Description: The windows of each of the three columns, top to bottom, until the Keeper moves one. */
+const DEFAULT_LAYOUT = [['node', 'pictures'], ['map', 'table', 'notes'], ['shown', 'senses', 'sounds', 'feed']];
+
+/** Description: The data type that marks a drag which began on this page. */
+const DRAG_TYPE = 'application/x-phoenix';
+
+/** Description: The five senses in the order the SENSES window shows them, each with its label. */
 const SENSE_ROWS = [['sight', 'SEE'], ['hearing', 'HEAR'], ['smell', 'SMELL'], ['touch', 'FEEL'], ['taste', 'TASTE']];
 
+/** Description: The actions that change only this page, so they redraw without asking the server. */
+const LOCAL_ACTS = ['step', 'arm', 'stage', 'fold', 'resetlayout'];
+
+/** Description: The actions that ask for a second click before they throw something away. */
+const SURE_ACTS = ['delnote', 'clearpic', 'example', 'closeeditor'];
+
+/** Description: The action that pressing Enter runs in each field, by the field's id. */
+const ENTER_ACTS = { 'key': 'key', 'new-name': 'create', 'cue-name': 'addcue', 'pic-name': 'addpic', 'note-title': 'addnote', 'note-url': 'addnote' };
+
+/** Description: How long a message stays in the taskbar, in milliseconds. */
+const MESSAGE_MS = 10000;
+
+/** Description: The most columns a stage's map has under its hub. */
+const STAGE_COLUMNS = 5;
+
+/** Description: The fewest nodes that must lead to one node for it to be a stage's hub. */
+const HUB_LINKS = 5;
+
+/** Description: The fewest nodes a stage needs before it is drawn around a hub. */
+const HUB_STAGE_SIZE = 8;
+
+/**
+ * Description: The sizes of a stage's map, in the drawing's own units.
+ * Fields:
+ * - w, h: a node's box.
+ * - hubW, hubH: the hub's box.
+ * - gapX: the space between two columns.
+ * - pitchY: the distance from one row of a column to the next.
+ * - openTop, openPitchY: the top of the first row of opening nodes, and the distance between rows.
+ * - margin: the space left and right of the columns.
+ */
+const BOX = { w: 100, h: 28, hubW: 150, hubH: 34, gapX: 21, pitchY: 52, openTop: 18, openPitchY: 46, margin: 17 };
+
+/** Description: The three colours of the story map: the ground, the lines, and the faint lines. */
+const INK = '#0b0b0c';
+const PAPER = '#e8e2d4';
+const FAINT = '#55524b';
+
+/**
+ * Description: Everything the page remembers between two draws.
+ * Fields:
+ * - key: the Keeper's key, or null until it is typed.
+ * - campaignId: the open campaign, or null in the lobby.
+ * - snap, raw: the campaign as the server last sent it, and that reply's text.
+ * - lobby: the list of campaigns.
+ * - drawn: the HTML last drawn, by window, so that an unchanged window is left alone.
+ * - step: how much one press of − or + changes a number.
+ * - armed: the selected picture slot as kind/slug, or the selected note as note/id.
+ * - armedName: the name typed for a slot that does not exist yet.
+ * - sure: what a first click asked to throw away, until the second click or another action.
+ * - sureAt: when a first drop asked whether to replace a picture.
+ * - drag: what a drag that began on this page is carrying, or null. It holds the kind, which is
+ *   window, slot, notepic or text, and the window's name, the slot's key and picture id, the
+ *   note's id, or the text.
+ * - layout: the windows of each column, top to bottom.
+ * - bust: a count for each slot, which makes the browser load a replaced picture again.
+ * - editor: the story file editor's state while it is open, with the text it opened with.
+ * - message, messageSeen, messageAt: the taskbar's message, the message being timed, and when
+ *   its time began.
+ * - mapStage: the stage tab the Keeper picked, or null while the map follows the table.
+ * - folded: the windows that are folded, by name.
+ * - pollTurn, pollApplied: the number of the last request sent, and of the last reply drawn.
+ * - offline: true while the server is not answering.
+ */
 const state = {
   key: null,
   campaignId: localStorage.getItem(SAVED_CAMPAIGN),
   snap: null,
+  raw: null,
   lobby: null,
   drawn: {},
   step: 1,
   armed: null,
+  armedName: null,
+  sure: null,
+  sureAt: 0,
+  drag: null,
+  layout: readLayout(),
   bust: {},
   editor: null,
   message: '',
+  messageSeen: '',
+  messageAt: 0,
+  mapStage: null,
+  folded: readFolded(),
+  pollTurn: 0,
+  pollApplied: 0,
+  offline: false,
 };
 
+/**
+ * Description: The page's three fixed elements: the windows, the panel over them, and the
+ * hidden file chooser.
+ */
 const app = document.getElementById('app');
 const overlay = document.getElementById('overlay');
 const fileInput = document.getElementById('file');
+
+/** Description: The box that shows where a window being dragged would land. */
+const dropSlot = document.createElement('div');
+dropSlot.className = 'dropslot';
+dropSlot.textContent = 'MOVE HERE';
 
 start();
 
@@ -61,14 +182,16 @@ function start() {
 
   document.addEventListener('click', event => {
     const target = event.target.closest('[data-act]');
-    if (target) act(target.dataset.act, target.dataset, target);
+    if (target && !event.target.closest('a')) act(target.dataset.act, target.dataset, target);
   });
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && event.target.id === 'key') act('key', {});
-  });
+  document.addEventListener('keydown', onKey);
   document.addEventListener('paste', onPaste);
-  document.addEventListener('dragover', event => { if (event.target.closest('.slot, .note')) event.preventDefault(); });
+  document.addEventListener('dragstart', onDragStart);
+  document.addEventListener('dragover', onDragOver);
+  document.addEventListener('dragleave', onDragLeave);
   document.addEventListener('drop', onDrop);
+  document.addEventListener('dragend', endDrag);
+  document.addEventListener('mousedown', () => { if (state.drag) endDrag(); });
   fileInput.onchange = () => {
     if (fileInput.files[0] && state.armed) uploadPicture(state.armed, fileInput.files[0]);
     fileInput.value = '';
@@ -79,17 +202,44 @@ function start() {
 }
 
 /**
+ * Description: Runs a field's action when Enter is pressed in it, and closes a panel on Escape.
+ * Inputs:
+ * - event: the keydown event.
+ * Outputs: none.
+ * Constraints: Enter that only confirms text being composed, as in Japanese input, is left
+ * alone. Enter in an empty campaign name makes no campaign. Escape does not close the story
+ * file editor, so that its text is not lost.
+ */
+function onKey(event) {
+  if (event.key === 'Escape' && overlay.innerHTML && !state.editor) return act('closeeditor', {});
+  if (event.key !== 'Enter' || event.isComposing || event.target.tagName !== 'INPUT') return;
+  const id = event.target.id || '';
+  if (id === 'new-name' && !event.target.value.trim()) return;
+  if (ENTER_ACTS[id]) act(ENTER_ACTS[id], {});
+  else if (id.startsWith('url-')) act('savecue', { slot: id.slice(4) });
+}
+
+/**
  * Description: Fetches the campaign, or the list of campaigns, and redraws.
  * Inputs: none.
  * Outputs: none.
+ * Constraints: a reply that arrives after a newer one has been drawn is dropped. A reply that
+ * is the same text as the last one is not parsed again.
  */
 async function poll() {
   if (!state.key) return renderKeyPrompt();
+  const turn = ++state.pollTurn;
+  const campaignId = state.campaignId;
   try {
-    if (state.campaignId) {
-      state.snap = await api('GET', `/table/campaigns/${state.campaignId}`);
-    } else {
-      state.lobby = await api('GET', '/table/campaigns');
+    const path = campaignId ? `/table/campaigns/${campaignId}` : '/table/campaigns';
+    const raw = await api('GET', path, undefined, undefined, true);
+    if (turn < state.pollApplied || campaignId !== state.campaignId) return;
+    state.pollApplied = turn;
+    if (!campaignId) {
+      state.lobby = JSON.parse(raw);
+    } else if (raw !== state.raw || !state.snap) {
+      state.raw = raw;
+      state.snap = JSON.parse(raw);
     }
   } catch (error) {
     if (error.status === 401) {
@@ -98,25 +248,36 @@ async function poll() {
       return renderKeyPrompt('That key was refused.');
     }
     if (error.status === 404) return act('lobby');
-    return;
+    state.offline = true;
+    state.message = error.offline ? 'The server is not answering. Trying again.' : `${error.message} Trying again.`;
+    if (state.snap || state.lobby) return render();
+    return setHtml('taskbar', `<span class="on">${esc(state.message)}</span>`);
+  }
+  if (state.offline) {
+    state.offline = false;
+    state.message = '';
   }
   render();
 }
 
 /**
  * Description: Draws the lobby or the campaign's windows. A window is redrawn only when its
- * HTML changed, so a field being typed in keeps its text.
+ * HTML changed. A redrawn window keeps what was being typed in it and how far it was scrolled.
  * Inputs: none.
  * Outputs: none.
+ * Constraints: nothing is drawn while the page has no key, so the key prompt stays on screen.
+ * Nothing is drawn while something from this page is being dragged, because redrawing the thing
+ * being dragged would end the drag. The page is drawn again when the drag ends.
  */
 function render() {
+  if (!state.key || state.drag) return;
+  ageMessage();
   if (!state.campaignId) return renderLobby();
   if (!state.snap) return;
   if (!document.getElementById('w-map')) {
-    app.innerHTML = '<div class="area">'
-      + '<div><div id="w-map"></div><div id="w-table"></div><div id="w-notes"></div></div>'
-      + '<div><div id="w-node"></div><div id="w-pictures"></div></div>'
-      + '<div><div id="players"></div><div id="w-senses"></div><div id="w-sounds"></div><div id="w-shown"></div><div id="w-feed"></div></div></div>';
+    const columns = state.layout.map((names, index) =>
+      `<div>${index === 2 ? '<div id="players"></div>' : ''}${names.map(name => `<div id="w-${name}"></div>`).join('')}</div>`);
+    app.innerHTML = `<div class="area">${columns.join('')}</div>`;
     state.drawn = {};
   }
   const html = {
@@ -124,13 +285,75 @@ function render() {
     table: renderTable(), notes: renderNotes(), shown: renderShown(), feed: renderFeed(),
   };
   for (const name of WINDOWS) {
+    const holder = document.getElementById(`w-${name}`);
+    holder.classList.toggle('folded', Boolean(state.folded[name]));
     if (state.drawn[name] !== html[name]) {
+      const kept = keepTyping(holder);
       state.drawn[name] = html[name];
-      document.getElementById(`w-${name}`).innerHTML = html[name];
+      holder.innerHTML = html[name];
+      const bar = holder.querySelector('.tb');
+      bar.draggable = true;
+      bar.dataset.drag = 'window';
+      bar.title = 'Click to fold. Drag to move.';
+      restoreTyping(holder, kept);
       if (name === 'map') centreMap();
     }
   }
   renderBars();
+}
+
+/**
+ * Description: Removes the taskbar's message once it has been shown for MESSAGE_MS.
+ * Inputs: none.
+ * Outputs: none.
+ * Constraints: the message that the server is not answering stays until the server answers.
+ */
+function ageMessage() {
+  if (state.message !== state.messageSeen) {
+    state.messageSeen = state.message;
+    state.messageAt = Date.now();
+  } else if (state.message && !state.offline && Date.now() - state.messageAt > MESSAGE_MS) {
+    state.message = '';
+    state.messageSeen = '';
+  }
+}
+
+/**
+ * Description: Notes what a window holds that a redraw would lose: text typed in its fields,
+ * the field the cursor is in, and how far each scrolling list is scrolled.
+ * Inputs:
+ * - holder: the window's element.
+ * Outputs: the typed values by field id, the focused field with its selection, and the scroll
+ * position of each scrolling list in order.
+ */
+function keepTyping(holder) {
+  const active = document.activeElement;
+  const typed = Array.from(holder.querySelectorAll('input[id], textarea[id], select[id]'))
+    .filter(field => field.tagName === 'SELECT' || field.value !== field.defaultValue)
+    .map(field => [field.id, field.value]);
+  const focus = active && active.id && holder.contains(active)
+    ? { id: active.id, start: active.selectionStart, end: active.selectionEnd }
+    : null;
+  return { typed, focus, scrolls: Array.from(holder.querySelectorAll('.scroll')).map(list => list.scrollTop) };
+}
+
+/**
+ * Description: Puts back what keepTyping noted, after the window was redrawn.
+ * Inputs:
+ * - holder: the window's element.
+ * - kept: what keepTyping returned.
+ * Outputs: none.
+ */
+function restoreTyping(holder, kept) {
+  const field = id => { const found = document.getElementById(id); return found && holder.contains(found) ? found : null; };
+  for (const [id, value] of kept.typed) {
+    if (field(id)) field(id).value = value;
+  }
+  holder.querySelectorAll('.scroll').forEach((list, index) => { list.scrollTop = kept.scrolls[index] || 0; });
+  const focused = kept.focus && field(kept.focus.id);
+  if (!focused) return;
+  focused.focus({ preventScroll: true });
+  if (typeof kept.focus.start === 'number' && focused.setSelectionRange) focused.setSelectionRange(kept.focus.start, kept.focus.end);
 }
 
 /**
@@ -145,9 +368,9 @@ function renderBars() {
   const closed = 'The server is listening on this computer only, so no phone can reach it. '
     + 'Stop it and start it with bash tools/run-table.sh to let phones on the local network in.';
   const phones = snap.phonesCanConnect
-    ? `<span>PHONES OPEN ${esc(address)}</span>`
-    : `<span title="${esc(closed)}">PHONES CANNOT CONNECT · THIS COMPUTER ONLY</span>`;
-  const menubar = `<span>◆ PHOENIX</span><span class="on">${esc(snap.campaign.name.toUpperCase())}</span>`
+    ? `<span class="phones" title="${esc(address)}">PHONES OPEN ${esc(address)}</span>`
+    : `<span class="phones" title="${esc(closed)}">PHONES CANNOT CONNECT · THIS COMPUTER ONLY</span>`;
+  const menubar = `<span>◆ PHOENIX</span><span class="on" title="${esc(snap.campaign.name)}">${esc(snap.campaign.name.toUpperCase())}</span>`
     + `<span>JOIN CODE <b class="on">${esc(snap.campaign.joinCode)}</b></span>${phones}`
     + '<span class="r"></span><button data-act="gaps">WHAT IS MISSING</button><button data-act="editor">STORY FILE</button><button data-act="lobby">CAMPAIGNS</button>';
   setHtml('menubar', menubar);
@@ -156,9 +379,11 @@ function renderBars() {
   const filled = snap.pictures.filter(picture => picture.filled).length;
   const linked = snap.sounds.filter(sound => sound.url).length;
   const online = snap.investigators.filter(investigator => investigator.online).length;
+  const moved = JSON.stringify(state.layout) !== JSON.stringify(DEFAULT_LAYOUT);
   setHtml('taskbar', `<span class="on">TABLE</span><span>${nodes} NODES</span><span>PICTURES ${filled}/${snap.pictures.length}</span>`
     + `<span>SOUNDS ${linked}/${snap.sounds.length}</span><span>PLAYERS ${online}/${snap.investigators.length} CONNECTED</span>`
-    + (state.message ? `<span class="on">${esc(state.message)}</span>` : ''));
+    + (moved ? '<button data-act="resetlayout" title="Put every window back where it began">RESET THE WINDOWS</button>' : '')
+    + (state.message ? `<span class="on" title="${esc(state.message)}">${esc(state.message)}</span>` : ''));
 }
 
 /**
@@ -167,19 +392,22 @@ function renderBars() {
  * - message: a line to show above the field, or nothing.
  * Outputs: none. A prompt that is already on screen is left alone, so a key being typed is
  * not wiped by the next poll.
+ * Constraints: the prompt is drawn above an open panel, so that the key can be typed without
+ * closing the story file editor and losing its text.
  */
 function renderKeyPrompt(message) {
   if (document.getElementById('key') && !message) return;
   setHtml('menubar', '<span>◆ PHOENIX</span><span class="on">KEEPER</span>');
   setHtml('taskbar', '');
-  app.innerHTML = '<div class="area"><div>' + win('KEEPER KEY',
+  app.innerHTML = '<div class="area"><div class="keyprompt">' + win('KEEPER KEY',
     `<div>${esc(message || 'Type the Keeper key. The server prints it when it starts.')}</div>`
     + '<div class="row" style="margin-top:8px"><input id="key" class="grow" type="password"><button class="primary" data-act="key">OPEN</button></div>')
     + '</div></div>';
 }
 
 /**
- * Description: Draws the list of campaigns and the form that makes a new one.
+ * Description: Draws the list of campaigns and the form that makes a new one. A name being
+ * typed is kept when the list changes.
  * Inputs: none.
  * Outputs: none.
  */
@@ -197,14 +425,17 @@ function renderLobby() {
       + '<button class="btn" data-act="create" data-example="1">CREATE WITH THE EXAMPLE STORY</button>')
     + '</div></div>';
   if (state.drawn.lobby !== html || !document.getElementById('new-name')) {
+    const kept = keepTyping(app);
     state.drawn = { lobby: html };
     app.innerHTML = html;
+    restoreTyping(app, kept);
   }
 }
 
 /**
- * Description: Draws the story as a diagram with the current node inverted, and as a list
- * grouped by stage. A story with many nodes in one row gets a diagram wider than the window.
+ * Description: Draws the story map: one tab for each stage, the chosen stage as a diagram with
+ * the current node inverted, and that stage's nodes as a list. The map shows the stage the
+ * table is in until the Keeper picks another tab.
  * Inputs: none.
  * Outputs: the window's HTML.
  */
@@ -213,8 +444,293 @@ function renderMap() {
   if (!story) {
     return win('STORY.MAP', '<div>No story yet.</div><button class="btn primary" data-act="editor">PASTE A STORY FILE</button>');
   }
+  const groups = mapGroups(story);
+  if (!groups.length) return win('STORY.MAP', '<div class="sub">The story has no nodes yet.</div>');
   const current = state.snap.campaign.currentNodeId;
-  const layout = layoutMap(story);
+  const here = story.nodes.find(node => node.id === current);
+  const home = groups.find(group => group.nodes.includes(here)) || groups[0];
+  const shown = groups.find(group => group.id === state.mapStage) || home;
+  const plan = layoutStage(shown.nodes);
+  const map = plan ? drawStageMap(story, groups, shown, plan) : drawRowMap(story, shown.nodes);
+
+  const tabs = groups.length < 2 ? '' : groups.map(group =>
+    `<button class="${group === shown ? 'on' : ''}" data-act="stage" data-stage="${esc(group.id)}" title="${esc(group.title)}">`
+    + `${esc(group.label)} · ${group.nodes.length}${group === shown ? ' NODES' : ''}</button>`).join('');
+  const at = here
+    ? `<span class="at">YOU ARE AT <b class="inv">${esc(here.title.toUpperCase())}</b>${shown === home ? '' : ' IN ' + esc(home.label)}</span>`
+    : '';
+  const list = shown.nodes.map(node =>
+    `<button data-act="go" data-node="${esc(node.id)}" class="${node.id === current ? 'on' : ''}">${esc(node.title)}${node.isEnding ? ' · ENDING' : ''}</button>`).join('');
+  return win('STORY.MAP · ' + esc(story.title.toUpperCase()),
+    `<div class="stagetabs">${tabs}${at}</div><div class="map" data-x="${map.x}">${map.svg}</div>`
+    + `<div class="small" style="margin:6px 0">${map.hint}</div>`
+    + `<div class="sec">${esc(shown.title.toUpperCase())}</div><div class="nodelist scroll">${list}</div>`);
+}
+
+/**
+ * Description: Splits the story's nodes into the groups the map has a tab for. Each stage is a
+ * group, and nodes under no stage make one more. A story in which no stage is large enough to
+ * be drawn around a hub stays one group, so that a small story is drawn whole.
+ * Inputs:
+ * - story: the compiled story graph.
+ * Outputs: the groups in story order, each with its id, its tab label, its title and its nodes
+ * in file order. A story without nodes gives no groups.
+ */
+function mapGroups(story) {
+  const groups = (story.stages || [])
+    .map((stage, index) => ({
+      id: stage.id,
+      label: `STAGE ${index + 1}`,
+      title: stage.title,
+      nodes: story.nodes.filter(node => node.stageId === stage.id),
+    }))
+    .filter(group => group.nodes.length);
+  if (!groups.some(group => layoutStage(group.nodes))) {
+    return story.nodes.length ? [{ id: '', label: 'STORY', title: 'Every node', nodes: story.nodes }] : [];
+  }
+  const loose = story.nodes.filter(node => !groups.some(group => group.id === node.stageId));
+  if (loose.length) groups.unshift({ id: '', label: 'NO STAGE', title: 'Nodes under no stage', nodes: loose });
+  return groups;
+}
+
+/**
+ * Description: Places the nodes of one stage around its hub, the node that the most other
+ * nodes of the stage lead to. The nodes before the hub sit in rows above it. The nodes after
+ * it sit in columns under it, and a new column starts at each node the hub leads to.
+ * Inputs:
+ * - nodes: the stage's nodes in file order.
+ * Outputs: the drawing's width, each node's box by node id, the hub, the node after the hub
+ * that the most nodes lead to (or null), the height of the line that joins the hub to its
+ * columns, a function that gives the box at a column and row, and how many rows each column
+ * holds. The output is null when the stage is small, has no hub, or would make one column.
+ * Constraints: at most STAGE_COLUMNS columns are made. The shortest neighbouring pair of
+ * columns is joined until that holds.
+ */
+function layoutStage(nodes) {
+  if (nodes.length < HUB_STAGE_SIZE) return null;
+  const inside = new Set(nodes.map(node => node.id));
+  const arriving = {};
+  for (const node of nodes) {
+    for (const link of nodeLinks(node)) {
+      if (inside.has(link.to) && link.to !== node.id) arriving[link.to] = (arriving[link.to] || 0) + 1;
+    }
+  }
+  const busiest = list => list.reduce(
+    (best, node) => ((arriving[node.id] || 0) > (best ? arriving[best.id] : HUB_LINKS - 1) ? node : best), null);
+  const hub = busiest(nodes);
+  if (!hub) return null;
+
+  const before = nodes.slice(0, nodes.indexOf(hub));
+  const after = nodes.slice(nodes.indexOf(hub) + 1);
+  const heads = nodeLinks(hub).map(link => after.findIndex(node => node.id === link.to)).filter(index => index > 0);
+  const starts = Array.from(new Set([0].concat(heads))).sort((a, b) => a - b);
+  const columns = starts.map((start, index) => after.slice(start, starts[index + 1]));
+  if (columns.length < 2) return null;
+  while (columns.length > STAGE_COLUMNS) {
+    let at = 0;
+    for (let index = 1; index < columns.length - 1; index++) {
+      if (columns[index].length + columns[index + 1].length < columns[at].length + columns[at + 1].length) at = index;
+    }
+    columns.splice(at, 2, columns[at].concat(columns[at + 1]));
+  }
+
+  const width = 2 * BOX.margin + STAGE_COLUMNS * BOX.w + (STAGE_COLUMNS - 1) * BOX.gapX;
+  const centre = (index, count) => width / 2 + (index - (count - 1) / 2) * (BOX.w + BOX.gapX);
+  const box = (kind, cx, y, more) => Object.assign({ kind, x: cx - BOX.w / 2, y, w: BOX.w, h: BOX.h, cx, cy: y + BOX.h / 2 }, more);
+  const spots = {};
+  const lines = Math.ceil(before.length / STAGE_COLUMNS);
+  before.forEach((node, index) => {
+    const line = Math.floor(index / STAGE_COLUMNS);
+    const count = Math.min(STAGE_COLUMNS, before.length - line * STAGE_COLUMNS);
+    spots[node.id] = box('open', centre(index % STAGE_COLUMNS, count), BOX.openTop + line * BOX.openPitchY, { line, index });
+  });
+  const hubY = lines ? BOX.openTop + lines * BOX.openPitchY + 26 : BOX.openTop;
+  spots[hub.id] = { kind: 'hub', x: (width - BOX.hubW) / 2, y: hubY, w: BOX.hubW, h: BOX.hubH, cx: width / 2, cy: hubY + BOX.hubH / 2 };
+  const busY = hubY + BOX.hubH + 28;
+  const place = (col, row) => box('col', centre(col, columns.length), busY + 24 + row * BOX.pitchY, { col, row });
+  columns.forEach((column, col) => column.forEach((node, row) => { spots[node.id] = place(col, row); }));
+  return { width, spots, hub, wayOn: busiest(after), busY, place, tails: columns.map(column => column.length) };
+}
+
+/**
+ * Description: Draws one stage as a diagram around its hub. A bright line joins a node to the
+ * next scene. A faint arrow is any other link. A link back to the hub is a filled corner on the
+ * box, and a link to the stage's second most linked node is a hollow corner, so that those
+ * lines do not cover the map. A link that leaves the stage ends at a dashed box that opens the
+ * other stage's map.
+ * Inputs:
+ * - story: the compiled story graph.
+ * - groups: every group the map has a tab for.
+ * - group: the group to draw.
+ * - plan: the group's layout, from layoutStage.
+ * Outputs: the SVG, the line of explanation under it, and the x of the current node in the
+ * drawing's units, or of the middle when the current node is in another stage.
+ */
+function drawStageMap(story, groups, group, plan) {
+  const { spots, hub, wayOn, busY, place } = plan;
+  const current = state.snap.campaign.currentNodeId;
+  const now = story.nodes.find(node => node.id === current);
+  const open = new Set(now ? nodeLinks(now).map(link => link.to) : []);
+  const tails = plan.tails.slice();
+  const hubSpot = spots[hub.id];
+  const back = new Set();
+  const onward = new Set();
+  const ways = {};
+  const lanes = {};
+  const lane = key => {
+    lanes[key] = (lanes[key] || 0) + 1;
+    return 4 + 4 * ((lanes[key] - 1) % 4);
+  };
+  const line = (d, colour, link, arrow) => `<path d="${d}" fill="none" stroke="${colour}"`
+    + `${link.roll ? ' stroke-dasharray="4 3"' : ''}${arrow ? ' marker-end="url(#arrow-faint)"' : ''}/>`;
+  let faint = '';
+  let bright = '';
+  let bus = `M${hubSpot.cx} ${hubSpot.y + hubSpot.h}V${busY}`;
+  let busLeft = hubSpot.cx;
+  let busRight = hubSpot.cx;
+
+  for (const node of group.nodes) {
+    const from = spots[node.id];
+    const bottom = from.y + from.h;
+    for (const link of nodeLinks(node)) {
+      const to = spots[link.to];
+      if (link.to === node.id) continue;
+      if (!to) {
+        const target = groups.find(other => other.nodes.some(item => item.id === link.to));
+        if (!target) continue;
+        const col = from.kind === 'col' ? from.col : tails.length - 1;
+        const key = `${col}/${target.id}`;
+        if (!ways[key]) ways[key] = Object.assign(place(col, tails[col]++), { group: target });
+        const way = ways[key];
+        if (from.kind !== 'col') {
+          faint += line(arrowTo(from, way), FAINT, link, true);
+        } else if (way.row === from.row + 1) {
+          bright += line(`M${from.cx} ${bottom}V${way.y}`, PAPER, link);
+        } else {
+          const out = from.x + from.w + lane(`${col}/1`);
+          bright += line(`M${from.x + from.w} ${from.cy}H${out}V${way.cy}H${way.x + way.w}`, PAPER, link);
+        }
+      } else if (from.kind === 'hub') {
+        if (to.kind !== 'col') {
+          faint += line(arrowTo(from, to), FAINT, link, true);
+          continue;
+        }
+        const x = to.row === 0 ? to.cx : to.x - lane(`${to.col}/-1`);
+        bus += to.row === 0 ? `M${x} ${busY}V${to.y}` : `M${x} ${busY}V${to.cy}H${to.x}`;
+        busLeft = Math.min(busLeft, x);
+        busRight = Math.max(busRight, x);
+      } else if (to.kind === 'hub') {
+        if (from.kind === 'col') back.add(node.id);
+        else if (from.cx > to.x + to.w) bright += line(`M${from.cx} ${bottom}V${to.cy}H${to.x + to.w}`, PAPER, link);
+        else if (from.cx < to.x) bright += line(`M${from.cx} ${bottom}V${to.cy}H${to.x}`, PAPER, link);
+        else bright += line(`M${from.cx} ${bottom}V${to.y}`, PAPER, link);
+      } else if (from.kind === 'open' && to.kind === 'open' && to.index === from.index + 1) {
+        const across = `M${from.x + from.w} ${from.cy}H${to.x}`;
+        const wrapped = `M${from.cx} ${bottom}V${bottom + 9}H${to.cx}V${to.y}`;
+        bright += line(to.line === from.line ? across : wrapped, PAPER, link);
+      } else if (from.kind === 'open' && to.kind === 'open' && to.line === from.line) {
+        const over = from.y - lane(`open/${from.line}`);
+        faint += line(`M${from.cx} ${from.y}V${over}H${to.cx}V${to.y - 2}`, FAINT, link, true);
+      } else if (from.kind === 'col' && to.kind === 'col' && to.col === from.col && to.row === from.row + 1) {
+        bright += line(`M${from.cx} ${bottom}V${to.y}`, PAPER, link);
+      } else if (wayOn && link.to === wayOn.id) {
+        onward.add(node.id);
+      } else if (from.kind === 'col' && to.kind === 'col' && to.col === from.col) {
+        const side = to.row > from.row ? 1 : -1;
+        const edge = side > 0 ? from.x + from.w : from.x;
+        const out = edge + side * lane(`${from.col}/${side}`);
+        faint += line(`M${edge} ${from.cy}H${out}V${to.cy}H${edge + side * 2}`, FAINT, link, true);
+      } else {
+        faint += line(arrowTo(from, to), FAINT, link, true);
+      }
+    }
+  }
+  bus += `M${busLeft} ${busY}H${busRight}`;
+
+  let boxes = '';
+  for (const node of group.nodes) {
+    boxes += mapBox(node, spots[node.id], {
+      now: node.id === current,
+      open: open.has(node.id),
+      outer: node.isEnding || node.id === story.startNodeId,
+      back: back.has(node.id),
+      onward: onward.has(node.id),
+    });
+  }
+  for (const way of Object.values(ways)) {
+    boxes += `<g class="node" data-act="stage" data-stage="${esc(way.group.id)}"><title>${esc(way.group.title)}</title>`
+      + `<rect x="${way.x}" y="${way.y}" width="${way.w}" height="${way.h}" fill="${INK}" stroke="${PAPER}" stroke-dasharray="4 3"/>`
+      + `<text x="${way.cx}" y="${way.cy + 4}" text-anchor="middle">TO ${esc(way.group.label)}</text></g>`;
+  }
+
+  const height = busY + 24 + Math.max(...tails) * BOX.pitchY - (BOX.pitchY - BOX.h) + 12;
+  const svg = `<svg viewBox="0 0 ${plan.width} ${height}" style="min-width:${Math.round(plan.width * 0.85)}px" xmlns="http://www.w3.org/2000/svg">`
+    + `<defs><marker id="arrow-faint" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="${FAINT}"/></marker></defs>`
+    + faint + bright
+    + `<path d="${bus}" fill="none" stroke="${PAPER}" stroke-width="${current === hub.id ? 2 : 1}"/>`
+    + boxes + '</svg>';
+  const hint = 'A bright line leads on to the next scene. A faint arrow is another link, and a dashed line is a roll result. '
+    + `<i class="mk"></i> can go back to ${esc(hub.title)}. `
+    + (wayOn ? `<i class="mk hollow"></i> can go on to ${esc(wayOn.title)}. ` : '')
+    + 'A thick outline can be reached from the current node. A dashed box opens another stage. Click a node to move the table there.';
+  return { svg, hint, x: spots[current] ? spots[current].cx : plan.width / 2 };
+}
+
+/**
+ * Description: Draws one node of a stage's map: its box, its name and its corner marks.
+ * Inputs:
+ * - node: the node.
+ * - spot: the node's box, from layoutStage.
+ * - look: whether the node is the current one (now), can be reached from the current one
+ *   (open), is the story's start or an ending (outer), leads back to the hub (back), and leads
+ *   to the stage's second most linked node (onward).
+ * Outputs: the SVG for the node. Clicking it moves the table there.
+ */
+function mapBox(node, spot, look) {
+  const ground = look.now ? PAPER : INK;
+  const mark = look.now ? INK : PAPER;
+  const letters = spot.kind === 'hub' ? 18 : 15;
+  const label = node.title.length > letters ? node.title.slice(0, letters - 1) + '…' : node.title;
+  return `<g class="node ${look.now ? 'now' : ''}" data-act="go" data-node="${esc(node.id)}"><title>${esc(node.title)}</title>`
+    + (look.outer ? `<rect x="${spot.x - 3}" y="${spot.y - 3}" width="${spot.w + 6}" height="${spot.h + 6}" fill="${INK}" stroke="${PAPER}"/>` : '')
+    + `<rect x="${spot.x}" y="${spot.y}" width="${spot.w}" height="${spot.h}" fill="${ground}" stroke="${PAPER}" stroke-width="${look.open ? 2 : 1}"/>`
+    + `<text x="${spot.cx}" y="${spot.cy + 4}" text-anchor="middle"${spot.kind === 'hub' ? ' style="font-size:13px"' : ''}>${esc(label)}</text>`
+    + (look.back ? `<rect x="${spot.x}" y="${spot.y}" width="7" height="7" fill="${mark}"/>` : '')
+    + (look.onward ? `<rect x="${spot.x + spot.w - 6.5}" y="${spot.y + 0.5}" width="6" height="6" fill="${ground}" stroke="${mark}"/>` : '')
+    + '</g>';
+}
+
+/**
+ * Description: Makes a straight line from the middle of one box to the edge of another, so
+ * that an arrow head at its end is not hidden under the second box.
+ * Inputs:
+ * - from, to: the two boxes, each with its middle (cx, cy) and its size (w, h).
+ * Outputs: the path text.
+ * Constraints: the two boxes must not share a middle.
+ */
+function arrowTo(from, to) {
+  const dx = to.cx - from.cx;
+  const dy = to.cy - from.cy;
+  const reach = Math.min(
+    dx ? (to.w / 2 + 2) / Math.abs(dx) : Infinity,
+    dy ? (to.h / 2 + 2) / Math.abs(dy) : Infinity);
+  return `M${from.cx} ${from.cy}L${Math.round(to.cx - dx * reach)} ${Math.round(to.cy - dy * reach)}`;
+}
+
+/**
+ * Description: Draws a group of nodes in rows by their distance from the first node. This is
+ * the map of a story or stage that has no hub. A group with many nodes in one row gets a
+ * diagram wider than the window.
+ * Inputs:
+ * - story: the compiled story graph.
+ * - nodes: the nodes to draw, in file order.
+ * Outputs: the SVG, the line of explanation under it, and the x of the current node in the
+ * drawing's units, or 0 when the current node is not among the nodes.
+ */
+function drawRowMap(story, nodes) {
+  const current = state.snap.campaign.currentNodeId;
+  const start = nodes.some(node => node.id === story.startNodeId) ? story.startNodeId : nodes[0].id;
+  const layout = layoutMap(nodes, start);
   const boxWidth = layout.boxWidth;
   let backLines = '';
   let lines = '';
@@ -223,7 +739,6 @@ function renderMap() {
   for (const edge of layout.edges) {
     const from = layout.at[edge.from];
     const to = layout.at[edge.to];
-    if (!from || !to) continue;
     let x1 = from.x, y1 = from.y, x2 = to.x, y2 = to.y;
     if (to.y === from.y) {
       const right = to.x > from.x;
@@ -237,10 +752,10 @@ function renderMap() {
       y2 += down ? -19 : 19;
     }
     const back = to.y < from.y;
-    const line = `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${back ? '#3a3a3c' : '#e8e2d4'}" stroke-width="1" ${edge.roll ? 'stroke-dasharray="4 3"' : ''} marker-end="url(#${back ? 'arrow-back' : 'arrow'})"/>`;
+    const line = `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${back ? '#3a3a3c' : PAPER}" stroke-width="1" ${edge.roll ? 'stroke-dasharray="4 3"' : ''} marker-end="url(#${back ? 'arrow-back' : 'arrow'})"/>`;
     if (back) backLines += line; else lines += line;
   }
-  for (const node of story.nodes) {
+  for (const node of nodes) {
     const place = layout.at[node.id];
     const now = node.id === current;
     const outer = node.isEnding || node.id === story.startNodeId;
@@ -249,52 +764,38 @@ function renderMap() {
     const letters = Math.max(6, Math.floor(boxWidth / 6.6));
     const label = node.title.length > letters ? node.title.slice(0, letters - 1) + '…' : node.title;
     boxes += `<g class="node ${now ? 'now' : ''}" data-act="go" data-node="${esc(node.id)}"><title>${esc(node.title)}</title>`
-      + (outer ? `<rect x="${x - 3}" y="${y - 3}" width="${boxWidth + 6}" height="36" fill="#0b0b0c" stroke="#e8e2d4"/>` : '')
-      + `<rect x="${x}" y="${y}" width="${boxWidth}" height="30" fill="${now ? '#e8e2d4' : '#0b0b0c'}" stroke="#e8e2d4"/>`
+      + (outer ? `<rect x="${x - 3}" y="${y - 3}" width="${boxWidth + 6}" height="36" fill="${INK}" stroke="${PAPER}"/>` : '')
+      + `<rect x="${x}" y="${y}" width="${boxWidth}" height="30" fill="${now ? PAPER : INK}" stroke="${PAPER}"/>`
       + `<text x="${place.x}" y="${place.y + 4}" text-anchor="middle">${esc(label)}</text></g>`;
   }
   const wide = layout.width > MAP_WIDTH;
   const marker = (id, colour) => `<marker id="${id}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="${colour}"/></marker>`;
   const svg = `<svg viewBox="0 0 ${layout.width} ${layout.height}" ${wide ? `style="width:${layout.width}px"` : ''} xmlns="http://www.w3.org/2000/svg">`
-    + `<defs>${marker('arrow', '#e8e2d4')}${marker('arrow-back', '#3a3a3c')}</defs>`
+    + `<defs>${marker('arrow', PAPER)}${marker('arrow-back', '#3a3a3c')}</defs>`
     + backLines + lines + boxes + '</svg>';
-  const here = layout.at[current];
   const hint = 'A solid line is an action. A dashed line is a roll result. A faint line leads back to an earlier node. Click a node to move the table there.'
     + (wide ? ' The map is wider than this window, so it scrolls sideways.' : '');
-  const stages = story.stages || [];
-  let list = '';
-  let lastStage = null;
-  for (const node of story.nodes) {
-    const stage = stages.find(item => item.id === node.stageId);
-    if (stage && stage.id !== lastStage) {
-      list += `<div class="sec">${esc(stage.title.toUpperCase())}</div>`;
-      lastStage = stage.id;
-    }
-    list += `<button data-act="go" data-node="${esc(node.id)}" class="${node.id === current ? 'on' : ''}">${esc(node.title)}${node.isEnding ? ' · ENDING' : ''}</button>`;
-  }
-  return win('STORY.MAP · ' + esc(story.title.toUpperCase()),
-    `<div class="map" data-x="${here ? here.x : 0}">${svg}</div><div class="small" style="margin:6px 0">${hint}</div><div class="nodelist scroll">${list}</div>`);
+  return { svg, hint, x: layout.at[current] ? layout.at[current].x : 0 };
 }
 
 /**
- * Description: Places every node of the story in rows by its distance from the start.
+ * Description: Places a group of nodes in rows by their distance from a starting node.
  * Inputs:
- * - story: the compiled story graph.
- * Outputs: the canvas size, the box width, each node's centre, and the edges to draw.
+ * - nodes: the nodes to place.
+ * - startId: the id of the node that the distances are counted from.
+ * Outputs: the canvas size, the box width, each node's centre, and the edges to draw. Only the
+ * links between two different nodes of the group are edges.
  */
-function layoutMap(story) {
+function layoutMap(nodes, startId) {
+  const inside = new Set(nodes.map(node => node.id));
   const edges = [];
-  for (const node of story.nodes) {
-    for (const exit of node.exits) edges.push({ from: node.id, to: exit.target, roll: false });
-    for (const roll of node.rolls) {
-      for (const result of roll.results) {
-        if (result.target) edges.push({ from: node.id, to: result.target, roll: true });
-      }
+  for (const node of nodes) {
+    for (const link of nodeLinks(node)) {
+      if (inside.has(link.to) && link.to !== node.id) edges.push({ from: node.id, to: link.to, roll: link.roll });
     }
   }
-  const depth = {};
-  const queue = story.startNodeId ? [story.startNodeId] : [];
-  if (story.startNodeId) depth[story.startNodeId] = 0;
+  const depth = { [startId]: 0 };
+  const queue = [startId];
   while (queue.length) {
     const id = queue.shift();
     for (const edge of edges) {
@@ -306,7 +807,7 @@ function layoutMap(story) {
   }
   const deepest = Math.max(0, ...Object.values(depth));
   const rows = [];
-  for (const node of story.nodes) {
+  for (const node of nodes) {
     const row = depth[node.id] === undefined ? deepest + 1 : depth[node.id];
     (rows[row] = rows[row] || []).push(node.id);
   }
@@ -321,6 +822,25 @@ function layoutMap(story) {
     });
   });
   return { width, height: 52 + (rows.length - 1) * 62, boxWidth, at, edges };
+}
+
+/**
+ * Description: Lists the nodes a node leads to, by its actions and by its roll results.
+ * Inputs:
+ * - node: a node of the story.
+ * Outputs: one entry for each node it leads to, in the order written, with the target's id
+ * and whether the link is a roll result only.
+ */
+function nodeLinks(node) {
+  const links = [];
+  const add = (to, roll) => {
+    if (to && !links.some(link => link.to === to)) links.push({ to, roll });
+  };
+  for (const exit of node.exits) add(exit.target, false);
+  for (const roll of node.rolls) {
+    for (const result of roll.results) add(result.target, true);
+  }
+  return links;
 }
 
 /**
@@ -347,11 +867,13 @@ function centreMap() {
   const map = document.querySelector('.map');
   const svg = map && map.querySelector('svg');
   if (!svg || svg.clientWidth <= map.clientWidth) return;
-  map.scrollLeft = Number(map.dataset.x) - map.clientWidth / 2;
+  const scale = svg.clientWidth / svg.viewBox.baseVal.width;
+  map.scrollLeft = Number(map.dataset.x) * scale - map.clientWidth / 2;
 }
 
 /**
- * Description: Draws the current node: read-aloud text, notes, checks, rolls and exits.
+ * Description: Draws the current node: read-aloud text, exits, notes, checks and rolls. The exits
+ * come before the notes so that they stay on the first screen.
  * Inputs: none.
  * Outputs: the window's HTML.
  */
@@ -369,8 +891,12 @@ function renderNode() {
 
   if (node.readAloud.length) html += '<div class="sec" style="margin-top:10px">READ ALOUD</div>';
   node.readAloud.forEach((text, index) => {
-    html += `<div class="ra pre">${esc(text)}</div><button data-act="send" data-index="${index}">SEND TO THE PLAYERS' PHONES</button>`;
+    html += `<div class="ra pre" draggable="true" data-drag="text">${esc(text)}</div><button data-act="send" data-index="${index}">SEND TO THE PLAYERS' PHONES</button>`;
   });
+  if (node.exits.length) html += '<div class="sec">WHAT THE INVESTIGATORS CAN DO</div>';
+  for (const exit of node.exits) {
+    html += `<button class="exit" data-act="go" data-node="${esc(exit.target)}">${esc(exit.label)}<small>leads to ${esc(title(exit.target))}${exit.remark ? ' · ' + esc(exit.remark) : ''}</small></button>`;
+  }
   if (node.keeperNotes) html += `<div class="sec">KEEPER NOTES</div>${notesHtml(node.keeperNotes)}`;
   for (const check of node.sanityChecks) {
     html += `<div class="rollbox"><b>SANITY CHECK ${esc(check.pass)}/${esc(check.fail)}</b><div class="sub">Lose ${esc(check.pass)} on a pass and ${esc(check.fail)} on a fail. Players tap SANITY ROLL on their Sheet tab. Apply the loss in TABLE.DAT.</div></div>`;
@@ -384,10 +910,6 @@ function renderNode() {
         : `<div class="sub" style="margin-top:5px">${result.level.toUpperCase()}: ${esc(result.text)}</div>`;
     }
     html += '</div>';
-  }
-  if (node.exits.length) html += '<div class="sec">WHAT THE INVESTIGATORS CAN DO</div>';
-  for (const exit of node.exits) {
-    html += `<button class="exit" data-act="go" data-node="${esc(exit.target)}">${esc(exit.label)}<small>leads to ${esc(title(exit.target))}${exit.remark ? ' · ' + esc(exit.remark) : ''}</small></button>`;
   }
 
   const from = story.nodes.filter(other => other.id !== node.id && (
@@ -425,9 +947,10 @@ function renderSenses() {
     if (stage.notes) html += `<div class="pre" style="margin-top:8px">${esc(stage.notes)}</div>`;
   }
   html += '<div class="senses">';
+  const row = (line, mark) => `<p draggable="true" data-drag="text" data-text="${esc(line.text)}">${mark}${esc(line.text)}</p>`;
   for (const [sense, label] of SENSE_ROWS) {
-    const whole = (stage ? stage.senses : []).filter(line => line.sense === sense).map(line => `<p>${esc(line.text)}</p>`);
-    const local = here.filter(line => line.sense === sense).map(line => `<p><span class="inv">HERE</span> ${esc(line.text)}</p>`);
+    const whole = (stage ? stage.senses : []).filter(line => line.sense === sense).map(line => row(line, ''));
+    const local = here.filter(line => line.sense === sense).map(line => row(line, '<span class="inv">HERE</span> '));
     const lines = whole.concat(local);
     html += lines.length
       ? `<div class="sense"><b>${label}</b><div>${lines.join('')}</div></div>`
@@ -449,7 +972,7 @@ function renderTable() {
     + `<div class="pm"><button data-act="adjust" data-id="${investigator.id}" data-field="${field}" data-sign="-1">−</button>`
     + `<button data-act="adjust" data-id="${investigator.id}" data-field="${field}" data-sign="1">+</button></div></div>`;
   const rows = state.snap.investigators.map(investigator =>
-    `<div class="who ${investigator.online ? '' : 'off'}"><div class="l1"><i class="dot ${investigator.online ? 'on' : ''}"></i><b>${esc(investigator.name)}</b><span class="sub">${esc(investigator.career || '')} · ${investigator.online ? 'connected' : 'away'}</span></div>`
+    `<div class="who ${investigator.online ? '' : 'off'}" data-who="${investigator.id}"><div class="l1"><i class="dot ${investigator.online ? 'on' : ''}"></i><b>${esc(investigator.name)}</b><span class="sub">${esc(investigator.career || '')} · ${investigator.online ? 'connected' : 'away'}</span></div>`
     + `<div class="stats">${stat(investigator, 'hp', 'HP', investigator.hpMax)}${stat(investigator, 'sanity', 'SAN', 99)}${stat(investigator, 'luck', 'LUCK', null)}${stat(investigator, 'mp', 'MP', investigator.mpMax)}</div></div>`).join('');
   const steps = [1, 5, 10].map(step => `<button data-act="step" data-step="${step}" class="${state.step === step ? 'primary' : ''}">${step}</button>`).join('');
   return win('TABLE.DAT', `<div class="row"><span class="small grow">EACH − OR + CHANGES BY</span>${steps}</div>`
@@ -461,6 +984,8 @@ function renderTable() {
  * names them.
  * Inputs: none.
  * Outputs: the window's HTML.
+ * Constraints: a slot's picture is loaded only when the slot is scrolled near, so that a
+ * campaign with many large pictures opens quickly.
  */
 function renderPictures() {
   const current = state.snap.campaign.currentNodeId;
@@ -477,18 +1002,20 @@ function renderPictures() {
   const card = picture => {
     const key = `${picture.kind}/${picture.slug}`;
     const inside = picture.filled
-      ? `<img src="/table/pictures/${picture.id}/file?v=${state.bust[key] || 0}" alt="">`
+      ? `<img loading="lazy" decoding="async" draggable="false" src="/table/pictures/${picture.id}/file?v=${state.bust[key] || 0}" alt="${esc(picture.name)}">`
       : `<span>${picture.kind.toUpperCase()}</span>`;
-    return `<div class="slot ${state.armed === key ? 'armed' : ''}" data-act="arm" data-slot="${esc(key)}" title="${esc(picture.note)}">`
+    const carry = picture.filled ? `draggable="true" data-drag="slot" data-id="${picture.id}"` : '';
+    return `<div class="slot ${state.armed === key ? 'armed' : ''}" data-act="arm" data-slot="${esc(key)}" ${carry} title="${esc(picture.note)}">`
       + `<div class="ph ${picture.filled ? '' : 'dither'}">${inside}</div><b>${esc(picture.name)}</b><div class="sub">${esc(picture.note || picture.kind)}</div>`
       + `<div class="row"><button data-act="choose" data-slot="${esc(key)}">FILE</button>`
-      + (picture.filled ? `<button data-act="showpic" data-id="${picture.id}">SHOW</button><button class="quiet" data-act="clearpic" data-slot="${esc(key)}">CLEAR</button>` : '')
+      + (picture.filled ? `<button data-act="showpic" data-id="${picture.id}">SHOW</button><button class="quiet" data-act="clearpic" data-slot="${esc(key)}">${state.sure === key ? 'SURE?' : 'CLEAR'}</button>` : '')
       + '</div></div>';
   };
   const section = (label, list) => list.length ? `<div class="sec">${label}</div><div class="slots">${list.map(card).join('')}</div>` : '';
   const armed = state.armed && !state.armed.startsWith('note/')
     ? `Slot ${state.armed} is selected. Press Ctrl+V to paste a picture into it.`
-    : 'Click a slot, then press Ctrl+V to paste a picture into it. You can also drop a file on a slot.';
+    : 'Click a slot, then press Ctrl+V to paste a picture into it. You can also drop a file on a slot. '
+      + 'Drag a filled slot onto the phones window to show it, or onto another slot to copy it.';
   return win('PICTURES · CHARACTERS, LOCATIONS, ITEMS',
     `<div class="small" style="margin-bottom:8px">${esc(armed)}</div>`
     + section('IN THIS NODE', here) + section('ELSEWHERE IN THIS STAGE', nearby)
@@ -513,7 +1040,7 @@ function renderSounds() {
     let here = '';
     if (sound.nodeIds.includes(current)) here = ' <span class="inv">IN THIS NODE</span>';
     else if (sound.nodeIds.some(id => stageNodes.includes(id))) here = ' <span class="inv">IN THIS STAGE</span>';
-    return `<div class="cue ${sound.url ? '' : 'empty'}"><b>${esc(sound.name)}</b>${here}<div class="sub">${esc(sound.note)}</div>`
+    return `<div class="cue ${sound.url ? '' : 'empty'}" data-cue="${esc(key)}"><b>${esc(sound.name)}</b>${here}<div class="sub">${esc(sound.note)}</div>`
       + `<div class="row"><input class="grow" id="url-${esc(key)}" placeholder="PASTE A YOUTUBE LINK" value="${esc(sound.url || '')}">`
       + `<button data-act="savecue" data-slot="${esc(key)}">SAVE</button>`
       + (sound.url ? `<button class="primary" data-act="playcue" data-slot="${esc(key)}">PLAY</button>` : '') + '</div></div>';
@@ -537,9 +1064,16 @@ function renderSounds() {
  */
 function renderShown() {
   const shown = state.snap.campaign.shown;
-  if (!shown) return win("ON THE PLAYERS' PHONES", '<div class="sub">Nothing is being shown.</div>');
+  if (!shown) {
+    return win("ON THE PLAYERS' PHONES", '<div class="sub">Nothing is being shown.</div>'
+      + '<div class="small" style="margin-top:6px">Drag a filled picture slot, a read-aloud text or a sense line here to show it.</div>');
+  }
   const what = shown.kind === 'picture' ? `Picture: ${shown.title}` : shown.text;
-  return win("ON THE PLAYERS' PHONES", `<div class="ra pre">${esc(what)}</div><button class="quiet" data-act="clearshown">CLEAR THE PHONES</button>`);
+  const picture = shown.kind === 'picture' && state.snap.pictures.find(item => item.id === shown.pictureId && item.filled);
+  const thumb = picture
+    ? `<img class="shown-thumb" src="/table/pictures/${picture.id}/file?v=${state.bust[`${picture.kind}/${picture.slug}`] || 0}" alt="${esc(picture.name)}">`
+    : '';
+  return win("ON THE PLAYERS' PHONES", `${thumb}<div class="ra pre scroll shown-text">${esc(what)}</div><button class="quiet" data-act="clearshown">CLEAR THE PHONES</button>`);
 }
 
 /**
@@ -552,20 +1086,21 @@ function renderNotes() {
   const notes = state.snap.notes || [];
   const card = note => {
     const key = `note/${note.id}`;
-    const title = note.url
+    const title = isWebLink(note.url)
       ? `<a href="${esc(note.url)}" target="_blank" rel="noopener noreferrer">${esc(note.title)}</a>`
       : esc(note.title);
     return `<div class="note ${state.armed === key ? 'armed' : ''}" data-act="arm" data-slot="${key}">`
       + `<b>${title}</b>`
       + (note.url ? `<div class="small url">${esc(note.url)}</div>` : '')
       + (note.body ? `<div class="pre sub">${esc(note.body)}</div>` : '')
-      + (note.hasPicture ? `<img data-act="viewnote" data-id="${note.id}" src="/table/notes/${note.id}/picture?v=${state.bust[key] || 0}" alt="${esc(note.title)}">` : '')
+      + (note.hasPicture ? `<img data-act="viewnote" data-id="${note.id}" draggable="true" data-drag="notepic" src="/table/notes/${note.id}/picture?v=${state.bust[key] || 0}" alt="${esc(note.title)}">` : '')
       + `<div class="row"><button data-act="choose" data-slot="${key}">${note.hasPicture ? 'CHANGE THE PICTURE' : 'ADD A PICTURE'}</button><span class="grow"></span>`
       + `<button class="quiet" data-act="delnote" data-id="${note.id}">${state.sure === note.id ? 'CLICK AGAIN TO DELETE' : 'DELETE'}</button></div></div>`;
   };
   const hint = state.armed && state.armed.startsWith('note/')
     ? 'A note is selected. Press Ctrl+V to paste a picture into it.'
-    : 'Paste a picture, a link or some text anywhere outside a field and it is kept here as a new note.';
+    : 'Paste a picture, a link or some text anywhere outside a field and it is kept here as a new note. '
+      + 'A picture, a link or some text dropped on this window is kept too.';
   return win('NOTES · KEPT FOR LATER',
     `<div class="small" style="margin-bottom:8px">${esc(hint)}</div>`
     + '<input id="note-title" placeholder="TITLE" style="width:100%"><input id="note-url" placeholder="LINK, IF THERE IS ONE" style="width:100%;margin-top:5px">'
@@ -590,12 +1125,19 @@ function renderFeed() {
  * Inputs:
  * - name: the action's name, from the button's data-act.
  * - data: the button's other data attributes.
+ * - target: the element that was clicked, or nothing.
  * Outputs: none.
+ * Constraints: an action that changes only this page redraws at once. Any other action also
+ * asks the server for the campaign again. Deleting a note, emptying a picture slot, loading the
+ * example over text in the editor, and closing the editor with unsaved text each take a second
+ * click.
  */
-async function act(name, data) {
+async function act(name, data, target) {
   const base = `/table/campaigns/${state.campaignId}`;
   state.message = '';
-  if (name !== 'delnote') state.sure = null;
+  state.messageSeen = '';
+  if (!SURE_ACTS.includes(name)) state.sure = null;
+  labelEditor();
   try {
     if (name === 'key') {
       state.key = document.getElementById('key').value.trim();
@@ -603,10 +1145,13 @@ async function act(name, data) {
     } else if (name === 'lobby') {
       state.campaignId = null;
       state.snap = null;
+      state.raw = null;
       state.lobby = null;
+      state.armed = null;
+      state.armedName = null;
+      state.mapStage = null;
       localStorage.removeItem(SAVED_CAMPAIGN);
       app.innerHTML = '';
-      document.getElementById('players') && (document.getElementById('players').innerHTML = '');
     } else if (name === 'open') {
       openCampaign(data.id);
     } else if (name === 'create') {
@@ -618,10 +1163,31 @@ async function act(name, data) {
       }
       openCampaign(campaign.id);
     } else if (name === 'go') {
-      await api('POST', `${base}/node`, { nodeId: data.node });
+      if (data.node !== state.snap.campaign.currentNodeId) await api('POST', `${base}/node`, { nodeId: data.node });
+      state.mapStage = null;
+      const column = document.getElementById('w-node') && document.getElementById('w-node').parentElement;
+      if (column) column.scrollTop = 0;
+      window.scrollTo(0, 0);
+    } else if (name === 'stage') {
+      const list = document.querySelector('#w-map .nodelist');
+      if (list) list.scrollTop = 0;
+      state.mapStage = data.stage;
+    } else if (name === 'fold') {
+      const holder = target && target.closest('[id^="w-"]');
+      if (holder) {
+        const window = holder.id.slice(2);
+        state.folded[window] = !state.folded[window];
+        localStorage.setItem(SAVED_FOLDED, JSON.stringify(state.folded));
+      }
     } else if (name === 'send') {
       const node = state.snap.story.nodes.find(item => item.id === state.snap.campaign.currentNodeId);
       await api('POST', `${base}/show`, { kind: 'text', title: '', text: node.readAloud[Number(data.index)] });
+    } else if (name === 'sendtext') {
+      await api('POST', `${base}/show`, { kind: 'text', title: '', text: data.text });
+    } else if (name === 'resetlayout') {
+      state.layout = DEFAULT_LAYOUT.map(column => column.slice());
+      localStorage.removeItem(SAVED_LAYOUT);
+      placeWindows();
     } else if (name === 'clearshown') {
       await api('POST', `${base}/show`, { kind: 'clear' });
     } else if (name === 'step') {
@@ -629,19 +1195,21 @@ async function act(name, data) {
     } else if (name === 'adjust') {
       await api('POST', `/table/investigators/${data.id}/adjust`, { field: data.field, delta: Number(data.sign) * state.step });
     } else if (name === 'arm') {
-      state.armed = data.slot;
+      state.armed = state.armed === data.slot ? null : data.slot;
+      state.armedName = null;
     } else if (name === 'choose') {
       state.armed = data.slot;
+      state.armedName = null;
       fileInput.click();
     } else if (name === 'addpic') {
       const typed = document.getElementById('pic-name').value.trim();
-      if (!typed) throw new Error('Give the new slot a name first.');
+      if (!/[\p{L}\p{N}]/u.test(typed)) throw new Error('Give the new slot a name with letters or digits in it first.');
       state.armed = `${document.getElementById('pic-kind').value}/${slug(typed)}`;
       state.armedName = typed;
       fileInput.click();
     } else if (name === 'addnote') {
       const field = id => document.getElementById(id);
-      const note = { title: field('note-title').value, url: field('note-url').value, body: field('note-body').value };
+      const note = { title: field('note-title').value, url: asWebLink(field('note-url').value), body: field('note-body').value };
       if (!note.title.trim() && !note.url.trim() && !note.body.trim()) throw new Error('Type a title, a link or some text first.');
       await api('POST', '/table/notes', note);
       for (const id of ['note-title', 'note-url', 'note-body']) field(id).value = '';
@@ -662,36 +1230,61 @@ async function act(name, data) {
     } else if (name === 'showpic') {
       await api('POST', `${base}/show`, { kind: 'picture', pictureId: data.id });
     } else if (name === 'clearpic') {
-      await api('DELETE', `${base}/pictures/${data.slot}/file`);
+      if (state.sure !== data.slot) {
+        state.sure = data.slot;
+      } else {
+        state.sure = null;
+        const shown = state.snap.campaign.shown;
+        const picture = state.snap.pictures.find(item => `${item.kind}/${item.slug}` === data.slot);
+        if (shown && shown.kind === 'picture' && picture && shown.pictureId === picture.id) await api('POST', `${base}/show`, { kind: 'clear' });
+        await api('DELETE', `${base}/pictures/${data.slot}/file`);
+      }
     } else if (name === 'savecue') {
-      await api('PUT', `${base}/sounds/${data.slot}`, { url: document.getElementById(`url-${data.slot}`).value });
-      state.message = 'Link saved.';
+      const field = document.getElementById(`url-${data.slot}`);
+      const link = asWebLink(field.value);
+      await api('PUT', `${base}/sounds/${data.slot}`, { url: link });
+      field.value = link;
+      state.message = link ? 'Link saved.' : 'Link removed.';
     } else if (name === 'addcue') {
       const typed = document.getElementById('cue-name').value.trim();
-      if (!typed) throw new Error('Give the new slot a name first.');
+      if (!/[\p{L}\p{N}]/u.test(typed)) throw new Error('Give the new slot a name with letters or digits in it first.');
       await api('PUT', `${base}/sounds/${document.getElementById('cue-kind').value}/${slug(typed)}`, { name: typed });
+      document.getElementById('cue-name').value = '';
     } else if (name === 'playcue') {
       playCue(data.slot);
     } else if (name === 'stopcue') {
       const player = document.getElementById(`player-${data.kind}`);
       if (player) player.remove();
     } else if (name === 'editor') {
-      return openEditor();
+      return await openEditor();
     } else if (name === 'gaps') {
-      return openGaps();
+      return await openGaps();
     } else if (name === 'import') {
-      return importStory();
+      return await importStory();
     } else if (name === 'example') {
-      document.getElementById('source').value = await (await fetch('/web/example_story.md')).text();
-      return;
+      const source = document.getElementById('source');
+      if (source.value.trim() && state.sure !== 'example') {
+        state.sure = 'example';
+      } else {
+        state.sure = null;
+        source.value = await (await fetch('/web/example_story.md')).text();
+      }
+      return labelEditor();
     } else if (name === 'closeeditor') {
+      const source = document.getElementById('source');
+      if (state.editor && source && source.value !== state.editor.source && state.sure !== 'closeeditor') {
+        state.sure = 'closeeditor';
+        return labelEditor();
+      }
+      state.sure = null;
       state.editor = null;
       overlay.innerHTML = '';
     }
   } catch (error) {
     state.message = error.message;
   }
-  poll();
+  render();
+  if (!LOCAL_ACTS.includes(name)) poll();
 }
 
 /**
@@ -703,6 +1296,8 @@ async function act(name, data) {
 function openCampaign(id) {
   state.campaignId = id;
   localStorage.setItem(SAVED_CAMPAIGN, id);
+  state.snap = null;
+  state.raw = null;
   state.drawn = {};
   app.innerHTML = '';
 }
@@ -714,6 +1309,8 @@ function openCampaign(id) {
  * - key: the slot as kind/slug, or a note as note/id.
  * - file: the picture as a File or Blob.
  * Outputs: none.
+ * Constraints: a slot or note that was selected is no longer selected once its picture is
+ * filed, so a second paste does not replace the picture.
  */
 async function uploadPicture(key, file) {
   if (!file.type.startsWith('image/')) {
@@ -735,6 +1332,8 @@ async function uploadPicture(key, file) {
     }
     state.bust[key] = (state.bust[key] || 0) + 1;
     state.message = key.startsWith('note/') ? 'Picture added to the note.' : `Picture filed under ${key}.`;
+    if (state.armed === key) state.armed = null;
+    if (name && document.getElementById('pic-name')) document.getElementById('pic-name').value = '';
   } catch (error) {
     state.message = `The picture was not filed. ${error.message}`;
   }
@@ -748,20 +1347,34 @@ async function uploadPicture(key, file) {
  * Inputs:
  * - event: the paste event.
  * Outputs: none.
+ * Constraints: a paste into a field that carries text is left to the field, even when the
+ * clipboard also holds a picture of that text, as it does after copying from a spreadsheet.
  */
 function onPaste(event) {
   if (!state.campaignId || !state.snap) return;
   const inField = ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName);
   const item = Array.from(event.clipboardData.items).find(entry => entry.type.startsWith('image/'));
-  if (item) {
+  const text = (event.clipboardData.getData('text/plain') || '').trim();
+  if (item && !(inField && text)) {
     event.preventDefault();
     if (state.armed) uploadPicture(state.armed, item.getAsFile());
     else keepNote({ title: `Pasted picture, ${new Date().toLocaleString()}` }, item.getAsFile());
     return;
   }
-  const text = (event.clipboardData.getData('text/plain') || '').trim();
   if (inField || !text) return;
   event.preventDefault();
+  keepWords(text);
+}
+
+/**
+ * Description: Keeps a pasted or dropped link or piece of text as a new note.
+ * Inputs:
+ * - text: the link or the text, trimmed.
+ * Outputs: none.
+ * Constraints: text that is one web address becomes a note with a link. Any other text becomes
+ * a note whose title is its first line.
+ */
+function keepWords(text) {
   const isLink = /^https?:\/\/\S+$/.test(text);
   keepNote(isLink ? { title: text.replace(/^https?:\/\/(www\.)?/, '').slice(0, 70), url: text }
     : { title: text.split('\n')[0].slice(0, 70), body: text });
@@ -786,23 +1399,363 @@ async function keepNote(note, file) {
 }
 
 /**
- * Description: Files a picture dropped on a slot or on a note.
+ * Description: Notes what a drag that begins on this page is carrying: a window by its title
+ * bar, a filled picture slot, a note's picture, or a piece of text.
+ * Inputs:
+ * - event: the dragstart event.
+ * Outputs: none.
+ * Constraints: only an element marked with data-drag starts such a drag. A link, a selection or
+ * any other picture is dragged as the browser drags it, and is then treated like something
+ * dragged in from another program.
+ */
+function onDragStart(event) {
+  const source = event.target;
+  const kind = state.snap && source.dataset && source.dataset.drag;
+  const holder = kind === 'window' && source.closest('[id^="w-"]');
+  if (!kind || (kind === 'window' && !holder)) return;
+  if (kind === 'window') {
+    state.drag = { kind, name: holder.id.slice(2) };
+    setTimeout(() => { if (state.drag && state.drag.kind === 'window') document.querySelector('.area').classList.add('moving'); }, 0);
+  } else if (kind === 'slot') {
+    state.drag = { kind, key: source.dataset.slot, id: source.dataset.id };
+  } else if (kind === 'notepic') {
+    state.drag = { kind, id: source.dataset.id };
+  } else {
+    state.drag = { kind, text: (source.dataset.text || source.textContent).trim() };
+    event.dataTransfer.setData('text/plain', state.drag.text);
+  }
+  event.dataTransfer.setData(DRAG_TYPE, kind);
+  event.dataTransfer.effectAllowed = kind === 'window' ? 'move' : 'copy';
+}
+
+/**
+ * Description: Lets a drag be dropped where a drop does something, and marks that place.
+ * Inputs:
+ * - event: the dragover event.
+ * Outputs: none.
+ * Constraints: a file or a link may be dropped anywhere, so that the browser does not open it
+ * in place of this page. A link over a field is left to the field.
+ */
+function onDragOver(event) {
+  const kind = carried(event);
+  const plan = dropPlan(event);
+  markDrop(plan);
+  if (plan || kind === 'file' || (kind === 'link' && !inField(event.target))) event.preventDefault();
+  if (plan && state.drag) event.dataTransfer.dropEffect = kind === 'window' ? 'move' : 'copy';
+}
+
+/**
+ * Description: Removes the drop marks when a drag leaves the page.
+ * Inputs:
+ * - event: the dragleave event.
+ * Outputs: none.
+ */
+function onDragLeave(event) {
+  const outside = event.clientX <= 0 || event.clientY <= 0 || event.clientX >= innerWidth || event.clientY >= innerHeight;
+  if (outside) markDrop(null);
+}
+
+/**
+ * Description: Does what the place under a drop is for. A file or a link dropped anywhere else
+ * is refused with a message.
  * Inputs:
  * - event: the drop event.
  * Outputs: none.
  */
 function onDrop(event) {
-  const slot = event.target.closest('.slot, .note');
-  if (!slot || !event.dataTransfer.files[0]) return;
-  event.preventDefault();
-  state.armed = slot.dataset.slot;
-  uploadPicture(state.armed, event.dataTransfer.files[0]);
+  const kind = carried(event);
+  const plan = dropPlan(event);
+  const handled = plan || kind === 'file' || (kind === 'link' && !inField(event.target));
+  if (handled) event.preventDefault();
+  endDrag();
+  if (plan) return plan.run();
+  if (!handled) return;
+  state.message = kind === 'file'
+    ? 'Drop a picture on a picture slot, an investigator, a note or the notes window.'
+    : 'Drop a link on a sound slot, the notes window or the phones window.';
+  render();
+}
+
+/**
+ * Description: Forgets the drag, removes the drop marks and draws what was held back.
+ * Inputs: none.
+ * Outputs: none.
+ */
+function endDrag() {
+  markDrop(null);
+  if (!state.drag) return;
+  state.drag = null;
+  const area = document.querySelector('.area');
+  if (area) area.classList.remove('moving');
+  render();
+}
+
+/**
+ * Description: Works out what a drag would do if it were dropped where it is now.
+ * Inputs:
+ * - event: a dragover or drop event.
+ * Outputs: null when a drop here does nothing. Otherwise an object with run, the function that
+ * does the drop, and the place to mark: either on, the element the drop lands on, or column and
+ * next, the column a window would move to and the window it would sit above.
+ * Constraints: run reads the dropped data, so it must be called inside the drop event.
+ */
+function dropPlan(event) {
+  const kind = carried(event);
+  const at = event.target.closest ? event.target : event.target.parentElement;
+  if (!kind || !at || !state.campaignId || !state.snap) return null;
+  if (kind === 'window') return windowPlan(event, at);
+  const drag = state.drag;
+  const picture = kind === 'file' || kind === 'slot' || kind === 'notepic';
+  const words = kind === 'text' || kind === 'link';
+  const slot = at.closest('.slot');
+  const who = at.closest('.who');
+  const note = at.closest('.note');
+  const cue = at.closest('.cue');
+  const phones = at.closest('#w-shown');
+  const notes = at.closest('#w-notes');
+
+  if (picture && slot && !(drag && drag.key === slot.dataset.slot)) {
+    const key = slot.dataset.slot;
+    return { on: slot, run: () => dropPicture(event, drag, key) };
+  }
+  if (picture && who) {
+    const id = who.dataset.who;
+    return { on: who, run: () => dropPortrait(event, drag, id) };
+  }
+  if (kind === 'file' && note) {
+    const key = note.dataset.slot;
+    return { on: note, run: () => dropPicture(event, drag, key) };
+  }
+  if (phones && kind !== 'file') return { on: phones, run: () => dropOnPhones(event, drag) };
+  if (cue && words) {
+    const key = cue.dataset.cue;
+    return { on: cue, run: () => dropOnCue(event, drag, key) };
+  }
+  if (notes && (kind === 'file' || (words && !inField(at)))) return { on: notes, run: () => dropOnNotes(event, drag) };
+  return null;
+}
+
+/**
+ * Description: Works out where a window being dragged would land: in the column under the
+ * pointer, above the first window whose middle is below the pointer.
+ * Inputs:
+ * - event: a dragover or drop event.
+ * - at: the element under the pointer.
+ * Outputs: null outside the columns, or where the window is already. Otherwise the column, the
+ * window it would sit above or null for the end of the column, and run, which moves it.
+ */
+function windowPlan(event, at) {
+  const column = at.closest('.area > div');
+  if (!column) return null;
+  const index = Array.from(column.parentElement.children).indexOf(column);
+  const others = Array.from(column.children).filter(child => child.id.startsWith('w-') && child.id !== `w-${state.drag.name}`);
+  const next = others.find(holder => {
+    const box = holder.getBoundingClientRect();
+    return event.clientY < box.top + box.height / 2;
+  }) || null;
+  const layout = movedLayout(state.drag.name, index, next ? next.id.slice(2) : null);
+  if (JSON.stringify(layout) === JSON.stringify(state.layout)) return null;
+  return { column, next, run: () => moveWindow(layout) };
+}
+
+/**
+ * Description: Puts a dropped picture into a slot or a note. The picture is a file from another
+ * program, or a copy of a slot's picture or of a note's picture.
+ * Inputs:
+ * - event: the drop event.
+ * - drag: what this page was dragging, or null for a file.
+ * - key: the slot as kind/slug, or a note as note/id.
+ * - name: the name for a slot that does not exist yet, or nothing.
+ * Outputs: none.
+ * Constraints: a place that already has a picture takes a second drop before it is replaced.
+ */
+async function dropPicture(event, drag, key, name) {
+  const file = drag ? null : event.dataTransfer.files[0];
+  if (!drag && !file) {
+    state.message = 'That drag carried no picture file.';
+    return render();
+  }
+  if (!sureToReplace(key)) return render();
+  let picture = file;
+  if (drag) {
+    try {
+      const reply = await fetch(drag.kind === 'slot' ? `/table/pictures/${drag.id}/file` : `/table/notes/${drag.id}/picture`);
+      if (!reply.ok) throw new Error(`The server said ${reply.status}.`);
+      picture = await reply.blob();
+    } catch (error) {
+      state.message = `The picture was not copied. ${error.message}`;
+      return render();
+    }
+  }
+  state.armed = key;
+  state.armedName = name || null;
+  uploadPicture(key, picture);
+}
+
+/**
+ * Description: Files a dropped picture as an investigator's portrait, which is the character
+ * slot with the investigator's name.
+ * Inputs:
+ * - event: the drop event.
+ * - drag: what this page was dragging, or null for a file.
+ * - id: the investigator's id.
+ * Outputs: none.
+ */
+function dropPortrait(event, drag, id) {
+  const investigator = state.snap.investigators.find(item => item.id === id);
+  const key = investigator ? `character/${slug(investigator.name)}` : '';
+  if (!key || key.endsWith('/')) {
+    state.message = 'That investigator has no name to file a portrait under.';
+    return render();
+  }
+  if (drag && drag.key === key) return;
+  dropPicture(event, drag, key, investigator.name);
+}
+
+/**
+ * Description: Shows what was dropped on the phones window on the players' phones: a filled
+ * picture slot, or a piece of text.
+ * Inputs:
+ * - event: the drop event.
+ * - drag: what this page was dragging, or null.
+ * Outputs: none.
+ * Constraints: a note's picture is refused, because the server shows slot pictures only.
+ */
+function dropOnPhones(event, drag) {
+  if (drag && drag.kind === 'slot') return act('showpic', { id: drag.id });
+  if (drag && drag.kind === 'notepic') {
+    state.message = 'A note\'s picture cannot go to the phones. Drop it on a picture slot, then drag that slot here.';
+    return render();
+  }
+  const text = droppedWords(event, drag).text;
+  if (!text) {
+    state.message = 'That drag carried no text.';
+    return render();
+  }
+  act('sendtext', { text });
+}
+
+/**
+ * Description: Saves a dropped link in a sound slot.
+ * Inputs:
+ * - event: the drop event.
+ * - drag: what this page was dragging, or null.
+ * - key: the sound slot as kind/slug.
+ * Outputs: none.
+ */
+function dropOnCue(event, drag, key) {
+  const link = asWebLink(droppedWords(event, drag).link);
+  const field = document.getElementById(`url-${key}`);
+  if (!isWebLink(link) || !field) {
+    state.message = 'That is not a link, so the sound slot was left as it was.';
+    return render();
+  }
+  field.value = link;
+  act('savecue', { slot: key });
+}
+
+/**
+ * Description: Keeps what was dropped on the notes window as a new note: a picture file, a link
+ * or a piece of text.
+ * Inputs:
+ * - event: the drop event.
+ * - drag: what this page was dragging, or null.
+ * Outputs: none.
+ */
+function dropOnNotes(event, drag) {
+  const file = drag ? null : event.dataTransfer.files[0];
+  const text = droppedWords(event, drag).text;
+  if (file && file.type.startsWith('image/')) return keepNote({ title: (file.name || 'Dropped picture').slice(0, 70) }, file);
+  if (!file && text) return keepWords(text);
+  state.message = file ? 'That is not a picture.' : 'That drag carried nothing to keep.';
+  render();
+}
+
+/**
+ * Description: Asks for a second drop before a drop replaces a picture.
+ * Inputs:
+ * - key: the slot as kind/slug, or a note as note/id.
+ * Outputs: true when the drop may go ahead, because the place has no picture or because this is
+ * the second drop on it. False after setting the message that asks for the second drop.
+ * Constraints: the second drop must come within MESSAGE_MS, while the message is on screen.
+ */
+function sureToReplace(key) {
+  const token = `replace:${key}`;
+  const holds = key.startsWith('note/')
+    ? (state.snap.notes || []).some(note => `note/${note.id}` === key && note.hasPicture)
+    : state.snap.pictures.some(picture => `${picture.kind}/${picture.slug}` === key && picture.filled);
+  const again = state.sure === token && Date.now() - state.sureAt <= MESSAGE_MS;
+  state.sure = holds && !again ? token : null;
+  state.sureAt = Date.now();
+  if (state.sure) {
+    const place = key.startsWith('note/') ? 'That note' : `Slot ${key}`;
+    state.message = `${place} already has a picture. Drop again within ten seconds to replace it.`;
+  }
+  return !state.sure;
+}
+
+/**
+ * Description: Shows where a drop would land, and removes the mark from anywhere else.
+ * Inputs:
+ * - plan: what dropPlan returned, or null to remove every mark.
+ * Outputs: none.
+ */
+function markDrop(plan) {
+  const on = plan && plan.on;
+  for (const old of document.querySelectorAll('.dropping')) {
+    if (old !== on) old.classList.remove('dropping');
+  }
+  if (on) on.classList.add('dropping');
+  if (!plan || !plan.column) return dropSlot.remove();
+  if (dropSlot.parentElement !== plan.column || dropSlot.nextElementSibling !== plan.next) plan.column.insertBefore(dropSlot, plan.next);
+}
+
+/**
+ * Description: Tells what a drag is carrying.
+ * Inputs:
+ * - event: a dragover or drop event.
+ * Outputs: window, slot, notepic or text for a drag that began on this page. For anything else,
+ * file, link or text by the types of data it carries, or null when it carries none of these.
+ */
+function carried(event) {
+  if (state.drag) return state.drag.kind;
+  const types = Array.from((event.dataTransfer && event.dataTransfer.types) || []);
+  if (types.includes('Files')) return 'file';
+  if (types.includes('text/uri-list')) return 'link';
+  return types.includes('text/plain') ? 'text' : null;
+}
+
+/**
+ * Description: Reads the text and the link a drop carries.
+ * Inputs:
+ * - event: the drop event.
+ * - drag: what this page was dragging, or null.
+ * Outputs: text, the dropped text or else its link, and link, the dropped link or else its text.
+ * Both are trimmed, and empty when the drop carries neither.
+ */
+function droppedWords(event, drag) {
+  if (drag) return { text: drag.text || '', link: drag.text || '' };
+  const listed = (event.dataTransfer.getData('text/uri-list') || '').split(/\r?\n/).map(line => line.trim());
+  const link = listed.find(line => line && !line.startsWith('#')) || '';
+  const text = (event.dataTransfer.getData('text/plain') || '').trim();
+  return { text: text || link, link: link || text };
+}
+
+/**
+ * Description: Tells whether an element is a field that takes typed text.
+ * Inputs:
+ * - element: the element under the pointer.
+ * Outputs: true for an input or a text area.
+ */
+function inField(element) {
+  return ['INPUT', 'TEXTAREA'].includes(element.tagName);
 }
 
 /**
  * Description: Plays a sound slot's link on this computer. Music and effects each have one
  * player, so an effect can play over the music. A YouTube link plays in YouTube's embedded
- * player. Any other link plays as an audio file.
+ * player. Any other link plays as an audio file, when it starts with http or https. A link of
+ * any other kind is not played.
  * Inputs:
  * - key: the slot as kind/slug.
  * Outputs: none.
@@ -811,6 +1764,10 @@ function playCue(key) {
   const sound = state.snap.sounds.find(item => `${item.kind}/${item.slug}` === key);
   if (!sound || !sound.url) return;
   const video = youtubeId(sound.url);
+  if (!video && !isWebLink(sound.url)) {
+    state.message = 'That link is not a web address, so it was not played.';
+    return;
+  }
   const loop = sound.kind === 'music';
   const media = video
     ? `<iframe src="https://www.youtube.com/embed/${video}?autoplay=1${loop ? `&loop=1&playlist=${video}` : ''}" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>`
@@ -820,8 +1777,33 @@ function playCue(key) {
   const holder = document.createElement('div');
   holder.id = `player-${sound.kind}`;
   holder.innerHTML = win(`NOW PLAYING · ${esc(sound.kind.toUpperCase())}`,
-    `<b>${esc(sound.name)}</b><div class="player">${media}</div><div class="sub" style="margin-top:5px"><a href="${esc(sound.url)}" target="_blank" rel="noopener">Open the link in a new tab</a> if it does not play here.</div>`);
+    `<b>${esc(sound.name)}</b><div class="player">${media}</div><div class="sub" style="margin-top:5px"><a href="${esc(isWebLink(sound.url) ? sound.url : 'https://' + sound.url)}" target="_blank" rel="noopener">Open the link in a new tab</a> if it does not play here.</div>`);
   document.getElementById('players').appendChild(holder);
+}
+
+/**
+ * Description: Completes a typed link that has no scheme, so that youtu.be/abc is kept as a
+ * web address.
+ * Inputs:
+ * - typed: the link as typed.
+ * Outputs: the trimmed link, with https:// in front when it looks like a web address without
+ * one. An empty link stays empty.
+ * Constraints: only text without spaces that has a dot in its host name is completed. Anything
+ * else is returned as typed, and the server refuses it with its own message.
+ */
+function asWebLink(typed) {
+  const link = (typed || '').trim();
+  return /^[^\s/:]+\.[^\s/:]+(\/\S*)?$/.test(link) ? `https://${link}` : link;
+}
+
+/**
+ * Description: Tells whether a link is a web address that is safe to open or play.
+ * Inputs:
+ * - url: a link, or nothing.
+ * Outputs: true when the link starts with http or https.
+ */
+function isWebLink(url) {
+  return /^https?:\/\//i.test(url || '');
 }
 
 /**
@@ -839,37 +1821,56 @@ function youtubeId(url) {
  * Description: Opens the story file editor with the campaign's current source.
  * Inputs: none.
  * Outputs: none.
+ * Constraints: the text the editor opened with is read back from the field, because a field
+ * changes the line endings of what is put in it.
  */
 async function openEditor() {
   if (!state.campaignId) return;
   const source = await api('GET', `/table/campaigns/${state.campaignId}/story`, undefined, undefined, true);
-  state.editor = { message: '', details: [] };
+  state.editor = { source: '' };
   overlay.innerHTML = '<div class="dim middle"><div class="panel wide"><div class="tb"><i></i><span>STORY FILE</span></div><div class="wb">'
     + '<div class="sub">One file is one story. <b class="inv">## Heading</b> starts a node. <b class="inv">&gt; text</b> is read aloud. '
     + '<b class="inv">- [label](#node-id)</b> is an action that leads to a node. <b class="inv">- Roll **Skill** (hard)</b> with indented <b class="inv">- pass:</b> and <b class="inv">- fail:</b> lines is a roll. '
     + '<b class="inv">- Sanity 1/1D4</b> is a Sanity check. <b class="inv">- Character **Name**</b>, <b class="inv">- Location **Name**</b> and <b class="inv">- Item **Name**</b> make picture slots. '
     + '<b class="inv">- Music **Name**</b> and <b class="inv">- Sound **Name**</b> make sound slots, and may end with a link.</div>'
     + '<textarea id="source" rows="22" spellcheck="false" style="margin-top:8px"></textarea><div id="editor-msg"></div>'
-    + '<div class="row" style="margin-top:8px"><button class="primary" data-act="import">IMPORT</button><button data-act="example">LOAD THE EXAMPLE</button><span class="grow"></span><button class="quiet" data-act="closeeditor">CLOSE</button></div>'
+    + '<div class="row" style="margin-top:8px"><button class="primary" data-act="import">IMPORT</button><button id="editor-example" data-act="example">LOAD THE EXAMPLE</button><span class="grow"></span><button id="editor-close" class="quiet" data-act="closeeditor">CLOSE</button></div>'
     + '</div></div></div>';
   document.getElementById('source').value = source;
+  state.editor.source = document.getElementById('source').value;
 }
 
 /**
- * Description: Sends the editor's text to the server and shows the errors or the summary.
+ * Description: Sends the editor's text to the server and shows the errors or the summary. Text
+ * that was imported counts as saved, so the editor then closes on one click.
  * Inputs: none.
  * Outputs: none.
  */
 async function importStory() {
   const message = document.getElementById('editor-msg');
+  const text = document.getElementById('source').value;
   try {
-    const done = await api('PUT', `/table/campaigns/${state.campaignId}/story`, document.getElementById('source').value, 'text/plain');
+    const done = await api('PUT', `/table/campaigns/${state.campaignId}/story`, text, 'text/plain');
+    if (state.editor) state.editor.source = text;
     const warnings = done.warnings.map(line => `<div>${esc(line)}</div>`).join('');
     message.innerHTML = `<div class="msg">Imported: ${esc(done.title)}. ${done.nodes} nodes, ${done.pictureSlots} picture slots, ${done.soundSlots} sound slots.${warnings ? '<div class="sec" style="margin-top:6px">WARNINGS</div>' + warnings : ''}</div>`;
     poll();
   } catch (error) {
     message.innerHTML = `<div class="msg"><b>${esc(error.message)}</b>${(error.details || []).map(line => `<div>${esc(line)}</div>`).join('')}</div>`;
   }
+}
+
+/**
+ * Description: Writes the labels of the story file editor's two guarded buttons. A button that
+ * is waiting for its second click says so.
+ * Inputs: none.
+ * Outputs: none.
+ */
+function labelEditor() {
+  const example = document.getElementById('editor-example');
+  const close = document.getElementById('editor-close');
+  if (example) example.textContent = state.sure === 'example' ? 'REPLACE THE TEXT? CLICK AGAIN' : 'LOAD THE EXAMPLE';
+  if (close) close.textContent = state.sure === 'closeeditor' ? 'DISCARD THE CHANGES? CLICK AGAIN' : 'CLOSE';
 }
 
 /**
@@ -905,10 +1906,106 @@ function currentPlace() {
  * Inputs:
  * - title: the text in the title bar.
  * - inner: the HTML inside the window.
- * Outputs: the window's HTML.
+ * Outputs: the window's HTML. Clicking the title bar of one of the campaign's windows folds
+ * the window down to that bar, or opens it again. Dragging that bar moves the window.
  */
 function win(title, inner) {
-  return `<div class="win"><div class="tb"><i></i><span>${title}</span></div><div class="wb">${inner}</div></div>`;
+  return `<div class="win"><div class="tb" data-act="fold"><i></i><span>${title}</span></div><div class="wb">${inner}</div></div>`;
+}
+
+/**
+ * Description: Reads where the Keeper put the windows, as this browser remembers it.
+ * Inputs: none.
+ * Outputs: the windows of each of the three columns, top to bottom. Every window is in it once:
+ * a name the page does not know is dropped, and a window the saved places leave out goes to the
+ * end of its first column.
+ */
+function readLayout() {
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(SAVED_LAYOUT));
+  } catch (ignored) {
+    saved = null;
+  }
+  const seen = new Set();
+  const layout = DEFAULT_LAYOUT.map((column, index) =>
+    (Array.isArray(saved) && Array.isArray(saved[index]) ? saved[index] : [])
+      .filter(name => WINDOWS.includes(name) && !seen.has(name) && seen.add(name)));
+  DEFAULT_LAYOUT.forEach((column, index) => {
+    for (const name of column) {
+      if (!seen.has(name)) layout[index].push(name);
+    }
+  });
+  return layout;
+}
+
+/**
+ * Description: Moves the windows to new places and remembers them in this browser.
+ * Inputs:
+ * - layout: the windows of each column, top to bottom.
+ * Outputs: none.
+ */
+function moveWindow(layout) {
+  state.layout = layout;
+  localStorage.setItem(SAVED_LAYOUT, JSON.stringify(layout));
+  placeWindows();
+  render();
+}
+
+/**
+ * Description: Works out the places of the windows after one of them moves.
+ * Inputs:
+ * - name: the window that moves.
+ * - column: the number of the column it moves to, from 0.
+ * - before: the window it would sit above, or null for the end of the column.
+ * Outputs: the windows of each column, top to bottom.
+ */
+function movedLayout(name, column, before) {
+  const layout = state.layout.map(names => names.filter(other => other !== name));
+  const at = before ? layout[column].indexOf(before) : -1;
+  layout[column].splice(at < 0 ? layout[column].length : at, 0, name);
+  return layout;
+}
+
+/**
+ * Description: Puts each window's element where state.layout says it belongs. A window that is
+ * already in its place is not touched. A moved window keeps what was typed in it and how far it
+ * was scrolled.
+ * Inputs: none.
+ * Outputs: none.
+ * Constraints: the third column starts with the element that holds the sound players, which
+ * stays first.
+ */
+function placeWindows() {
+  const columns = document.querySelectorAll('.area > div');
+  if (columns.length < 3) return;
+  state.layout.forEach((names, index) => {
+    let above = index === 2 ? document.getElementById('players') : null;
+    for (const name of names) {
+      const holder = document.getElementById(`w-${name}`);
+      const spot = above ? above.nextElementSibling : columns[index].firstElementChild;
+      if (holder !== spot) {
+        const kept = keepTyping(holder);
+        columns[index].insertBefore(holder, spot);
+        restoreTyping(holder, kept);
+        if (name === 'map') centreMap();
+      }
+      above = holder;
+    }
+  });
+}
+
+/**
+ * Description: Reads which windows the Keeper folded, as this browser remembers them.
+ * Inputs: none.
+ * Outputs: an object with a true entry for each folded window's name.
+ */
+function readFolded() {
+  try {
+    return JSON.parse(localStorage.getItem(SAVED_FOLDED)) || {};
+  } catch (ignored) {
+    return {};
+  }
 }
 
 /**
@@ -934,6 +2031,7 @@ function setHtml(id, html) {
  * - type: the content type of a string or file body.
  * - asText: true to return the reply as text.
  * Outputs: the parsed reply. A failed call throws an Error with status, message and details.
+ * A call the server never answered throws an Error with offline set and no status.
  */
 async function api(method, path, body, type, asText) {
   const options = { method, headers: { 'x-keeper-key': state.key || '' } };
@@ -944,8 +2042,16 @@ async function api(method, path, body, type, asText) {
     options.headers['content-type'] = 'application/json';
     options.body = JSON.stringify(body);
   }
-  const response = await fetch(path, options);
-  const text = await response.text();
+  let response;
+  let text;
+  try {
+    response = await fetch(path, options);
+    text = await response.text();
+  } catch (failure) {
+    const error = new Error('The server is not answering.');
+    error.offline = true;
+    throw error;
+  }
   if (!response.ok) {
     let data = null;
     try { data = JSON.parse(text); } catch (ignored) { data = null; }
