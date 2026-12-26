@@ -1,7 +1,8 @@
 # Clue File and Clue States
 
-**Status:** built on 2026-12-25 at the owner's request, on top of `16-private-show.md`. The two
-pages have not been seen in a browser yet. §7 says what was tried.
+**Status:** built on 2026-12-25 at the owner's request, on top of `16-private-show.md`. §7 says
+what its builder tried. Both pages were then checked in a browser with the other features of
+that day, and `15-play-table-slice.md` §10 says what was seen.
 
 Each phone now keeps everything the Keeper has sent to it. The Keeper can also mark each clue of
 the story as hidden, hinted or found.

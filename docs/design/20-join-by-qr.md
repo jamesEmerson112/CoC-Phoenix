@@ -41,5 +41,7 @@ feature only. The pure functions are in `backend/src/join_qr.rs`.
 
 ## Not verified
 
-- No phone camera has read the code, and no QR decoder was run on it.
-- The panel and the `?code=` join have not been tried in a browser.
+- No phone camera has read the code. On 2026-12-26 a QR decoder on the same computer read the
+  served code as `http://127.0.0.1:8090/play?code=` followed by the join code.
+- The `?code=` join was tried in a browser on 2026-12-26 and worked. The panel was seen only
+  on a server that listens on this computer only, where it shows its explanation and no code.

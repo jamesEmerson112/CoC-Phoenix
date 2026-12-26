@@ -1,8 +1,9 @@
 # Private Show — Sending to One Phone Only
 
 **Status:** built on 2026-12-25 at the owner's request, on top of the play table slice of
-`15-play-table-slice.md`. The two pages have not been seen in a browser yet. §6 says what was
-tried.
+`15-play-table-slice.md`. §6 says what its builder tried. Both pages were then checked in a
+browser with the other features of that day, and `15-play-table-slice.md` §10 says what was
+seen.
 
 The Keeper can send a picture or a text to one investigator's phone, so that one player sees
 something the others do not. Everything that sends to every phone works as before.

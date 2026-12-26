@@ -1,7 +1,8 @@
 # Play Table Slice — Running It and Filling a Campaign In
 
 **Status:** built on 2026-12-24 at the owner's request. It runs. It is a first slice and not the
-design of `04` to `07` carried out in full. §8 lists the differences.
+design of `04` to `07` carried out in full. §8 lists the differences. Five features were added
+on 2026-12-25. §10 lists them with the spec that covers each.
 
 This page says how to start the play table, what the two screens do, and how a story, its
 pictures and its sounds get into the database. It also says what was tried and what was not.
@@ -91,12 +92,17 @@ file's bytes when it applies it, and refuses to start if a file it has applied h
 | SENSES | The stage the table is in, described through the five senses: what the investigators see, hear, smell, feel and taste. It changes when the table moves into another stage. A line marked HERE belongs to the current node only. A sense the story has not written shows as an empty placeholder. Nothing in this window reaches the phones unless a line is dragged onto ON THE PLAYERS' PHONES. |
 | TABLE.DAT | One row for each investigator, with − and + under hit points, Sanity, Luck and magic points. The step is 1, 5 or 10. A row is dim while that phone is not connected. |
 | PICTURES | The picture slots. The slots the current node names come first. §5.2 says how to fill one. SHOW puts a filled picture on every phone. CLEAR empties a slot on the second click. Emptying the slot whose picture is on the phones clears the phones as well. A slot's picture is loaded when the slot is scrolled near, so a campaign with many pictures opens quickly. |
-| SOUND | The music and sound slots, each with a field for a link. A web address typed without `https://` in front, such as `youtu.be/…`, is completed. PLAY plays it on the Keeper's computer. Music loops and a sound effect plays once, and one of each can play together. |
+| SOUND | The music and sound slots, each with a field for a link. A web address typed without `https://` in front, such as `youtu.be/…`, is completed. PLAY plays it on the Keeper's computer. Music and ambience loop and a sound effect plays once, and one of each can play together. STOP and each channel's volume are in the WHAT IS PLAYING window at the top of the right column. `18-scene-and-ambience.md` covers the three channels. |
 | NOTES | Links, text and pictures kept for later. They belong to no campaign, so every campaign shows the same notes. Type a title, a link or some text and press KEEP THIS NOTE. Pasting a link or some text anywhere outside a field makes a new note. A pasted picture goes into the selected slot or note, and makes a new note when nothing is selected. A picture can be added to a note with its button, by pasting while the note is selected, or by dropping a file on it. DELETE asks for a second click. |
 | ON THE PLAYERS' PHONES | What the phones are showing now, with a button that clears it. A picture is shown small above its name. A filled picture slot, read-aloud text or a sense line dragged onto this window is shown on the phones. |
 | FEED.LOG | What has happened: joins, rolls, changes to the numbers, node moves. |
+| CLUES | The story's clues, each marked hidden, hinted or found. `17-clue-file-and-clue-states.md` covers it. |
+| CLOCK | The campaign's day and time, with the timed events that are coming or due. `19-game-clock-and-action-timeline.md` covers it. |
+| TIMELINE | The action timeline of an encounter, which takes the place of rounds. `19-game-clock-and-action-timeline.md` §3 covers it. |
 
-The menu bar has three buttons. WHAT IS MISSING lists every empty slot and every thin node.
+The menu bar has four buttons. JOIN QR shows a code that a phone's camera reads to open the
+phone view with the join code filled in (`20-join-by-qr.md`). WHAT IS MISSING lists every
+empty slot and every thin node.
 STORY FILE opens the story's text for editing and import. CAMPAIGNS goes back to the list, where
 a campaign is created, with the example story if wanted.
 
@@ -106,9 +112,11 @@ Escape closes the other panels and leaves the editor open. If the server starts 
 new key while a panel is open, the key prompt is drawn above the panel, so the key can be typed
 without closing the editor.
 
-The screen has three columns. Until a window is moved, the left one holds NODE and PICTURES.
-The middle one, the widest, holds STORY.MAP, TABLE.DAT and NOTES. The right one holds whatever
-is playing, then ON THE PLAYERS' PHONES, SENSES, SOUND and FEED.LOG. On a screen wider than 1100
+The screen has three columns. Until a window is moved, the left one holds NODE, CLUES and
+PICTURES. The middle one, the widest, holds STORY.MAP, TABLE.DAT, TIMELINE and NOTES. The right
+one holds whatever is playing, then CLOCK, ON THE PLAYERS' PHONES, SENSES, SOUND and FEED.LOG.
+A browser that saved its window places before 2026-12-25 keeps them, and each new window is
+added at the end of its column. On a screen wider than 1100
 pixels each column scrolls on its own, and the menu bar and the bar at the bottom stay in place.
 A narrower screen has two columns, and one under 720 pixels has a single column, and there the
 whole page scrolls.
@@ -139,7 +147,7 @@ field, even when the clipboard also holds a picture of that text.
 
 A long word or a long web address breaks across lines inside its window. A campaign name or a
 message too long for its bar is cut short with three dots, and the whole text shows when the
-pointer rests on it, so the three buttons of the menu bar stay on the screen.
+pointer rests on it, so the buttons of the menu bar stay on the screen.
 
 ### 3.1 How a stage is drawn
 
@@ -205,8 +213,10 @@ The phone remembers its investigator, so reopening the page returns to the sheet
 
 The sheet follows the "Style A desktop · full investigator record" board, with its windows
 stacked in one column. A strip with hit points, Sanity, Luck and magic points stays at the top,
-and a number that the Keeper has just changed shows the change for a few seconds. Four tabs sit
-at the bottom: SHEET, SKILLS, HISTORY and PARTY.
+and a number that the Keeper has just changed shows the change for a few seconds. Five tabs sit
+at the bottom: SHEET, SKILLS, HISTORY, CLUES and PARTY. CLUES is the clue file, which keeps
+everything the Keeper has sent to that phone (`17-clue-file-and-clue-states.md`). The day and
+the time show under the strip, and during an encounter the next actors do too.
 
 Tapping a characteristic, a skill, the Sanity roll button or the Luck roll button opens the roll
 sheet. The player picks regular, hard or extreme, then types what their own dice show, or lets
@@ -216,7 +226,9 @@ rules in `docs/context/11-dice-and-skill-rolls.md`. The result goes to the Keepe
 When the Keeper sends read-aloud text or shows a picture, it opens over the sheet. After it is
 closed, a FROM THE KEEPER button in the top line opens it again.
 
-A phone never receives the story, the Keeper's notes or another player's sheet.
+A phone never receives the story, the Keeper's notes or another player's sheet. Two parts of
+the story can reach it since 2026-12-25: the name of a clue the Keeper tells, and the title of
+the current node, which becomes the title of a text sent without one.
 
 ---
 
@@ -308,7 +320,7 @@ Pictures are stored in the database, in `table_pictures`, up to 16 MB each.
 
 ### 5.3 Music and sound
 
-A sound slot has a kind (music or sound) and a name, and holds one link. Paste the link into
+A sound slot has a kind (music, ambience or sound) and a name, and holds one link. Paste the link into
 the slot's field on the Keeper's screen and press SAVE, or:
 
 ```bash
@@ -364,11 +376,16 @@ down, and the list Claude reads back after an import.
 | `backend/content/example_notes_carrow_rock.txt`, `example_story_carrow_rock.md` | Rough notes for a second invented story, and the story file made from them. |
 | `backend/migrations/0004_table_slice.sql` | The five tables. |
 | `backend/migrations/0005_table_notes.sql` | The notes table. |
+| `backend/migrations/0006` to `0009` | The private item on an investigator's row, the handouts and clues tables, the ambience kind, and the clock and encounter tables. |
+| `backend/src/clock.rs`, `backend/src/routes/clock.rs` | The game clock and the action timeline: the pure rules, then the routes. |
+| `backend/src/routes/clues.rs` | The clue states and the clue file. |
+| `backend/src/join_qr.rs` | The join address and its QR code. Pure. |
 | `backend/tools/` | `run-table.sh` and `table.sh`. |
 | `backend/private/` | Ignored by git. For stories and pictures that must not be committed. |
 
 The tables are `table_campaigns`, `table_investigators`, `table_pictures`, `table_sounds`,
-`table_feed` and `table_notes`. Stages and senses need no table of their own, because they are
+`table_feed` and `table_notes`, and since 2026-12-25 also `table_handouts`, `table_clues`,
+`table_clocks`, `table_timed_events_done`, `table_encounters` and `table_encounter_actors`. Stages and senses need no table of their own, because they are
 part of the compiled story that `table_campaigns` already stores. The prefix keeps them clear of the table names that `04` to `10` reserve.
 
 ---
@@ -383,8 +400,12 @@ Keeper routes need the header `x-keeper-key`.
 | `GET /table/campaigns/:id` | Everything the Keeper's screen shows. |
 | `GET /table/campaigns/:id/story`, `PUT …/story` | Read the story's text. Import a story, sent as the request body. |
 | `GET /table/campaigns/:id/gaps` | The list of what is missing, as plain text. |
-| `POST /table/campaigns/:id/node` | Move the table to `{ "nodeId": … }`. |
-| `POST /table/campaigns/:id/show` | Show text or a picture on the phones, or clear them. |
+| `POST /table/campaigns/:id/node` | Move the table to `{ "nodeId": … }`. With `via`, the move is by an action, and the action's time cost is added to the clock. |
+| `POST /table/campaigns/:id/show` | Show text or a picture on the phones, or clear them. With `investigatorId`, on that phone only (`16-private-show.md` §3). |
+| `PUT /table/campaigns/:id/clues/:slug` | Set a clue to hidden, hinted or found (`17` §5). |
+| `GET /table/campaigns/:id/join-qr` | The join code as an SVG picture (`20`). |
+| `PUT /table/campaigns/:id/clock`, `POST …/clock/advance`, `PUT …/clock/settings`, `POST …/clock/events` | Set the clock, move it on, change its settings, and mark a timed event done or not (`19` §5). |
+| `POST /table/campaigns/:id/encounter`, `DELETE …`, and the routes under `…/encounter/` | Start and end an encounter, run and pause its clock, and add, change and remove actors (`19` §5). |
 | `PUT /table/campaigns/:id/pictures/:kind/:slug/file`, `DELETE …` | Fill a picture slot with the request body, making the slot if needed. Empty a slot. |
 | `PUT /table/campaigns/:id/sounds/:kind/:slug` | Make a sound slot, or set its name, note or link. |
 | `POST /table/investigators/:id/adjust` | Change hit points, Sanity, Luck or magic points by a delta. |
@@ -422,6 +443,10 @@ the specs still stand as the plan.
 - **The story's rolls are not sent to phones.** The Keeper sees a node's rolls and asks for them
   aloud. The players roll from their own sheets.
 - **Nothing from `09`, `10` or `11`.**
+- **The action timeline is a house rule.** The published rules order a fight by rounds. The
+  owner's rule has no rounds: each actor has a speed and acts once every K / speed seconds on
+  the encounter's clock, so a fast actor acts several times while a slow one acts once.
+  `19-game-clock-and-action-timeline.md` §3 and §6 give the rule and its defaults.
 
 ---
 
@@ -517,3 +542,55 @@ Not tried:
 - **The font offline.** The screens ask Google Fonts for DotGothic16 and fall back to the
   device's monospace font when there is no internet. The font file is not bundled.
 - **Several phones at once.**
+
+---
+
+## 10. Added on 2026-12-25
+
+The owner picked five features from a list of suggestions, and coding agents built them, each
+on its own branch. Each has its own spec, and each spec ends with the choices the owner has not
+confirmed.
+
+| Feature | Spec | Migration |
+|---|---|---|
+| Sending a picture or a text to one phone only | `16-private-show.md` | `0006` |
+| The clue file on the phone, and clue states for the Keeper | `17-clue-file-and-clue-states.md` | `0007` |
+| SET THE SCENE, and a third sound channel for ambience | `18-scene-and-ambience.md` | `0008` |
+| The game clock, timed events, time costs and the action timeline | `19-game-clock-and-action-timeline.md` | `0009` |
+| Joining by QR code | `20-join-by-qr.md` | none |
+
+A server that was running before these features must be started again, and the start applies
+the four migrations. They were applied to a copy of the owner's database on 2026-12-26: every
+row count was unchanged, and both campaigns and both phone views opened.
+
+Tried on 2026-12-25 and 2026-12-26 with the five features merged, on Windows, with the server
+listening on this computer only:
+
+- `cargo test`: 254 tests pass on a new database with the nine migrations applied in order.
+  `cargo check --all-targets` is clean, and `node --check` passes on every file in
+  `backend/web/`. The database tests remove the campaigns and characters they make.
+- In a browser at 1720 pixels wide, with two phone-sized tabs beside it, on an invented story:
+  - SET THE SCENE started the music and the ambience and sent the location picture. The
+    volume controls changed one channel at a time and kept their places through a redraw, and
+    STOP faded a channel out.
+  - ONE… sent read-aloud text to one phone, and a slot dragged onto a name sent its picture
+    to that phone. The other phone's data did not hold either.
+  - A clue marked FOUND and then told reached both phones. The CLUES tab listed what each
+    phone had been sent, and an entry opened again on a tap.
+  - An action with a time cost moved the table and the clock together. A timed event came due
+    at its time, and its button moved the table to its node.
+  - In an encounter, an added actor with speed 150 acted three times before an investigator
+    with Dexterity 50 acted once. The phones showed that actor as `???`, and their data held
+    neither its name nor its speed. The due investigator's phone showed YOUR ACTION.
+  - The JOIN QR panel said that phones cannot connect, and a phone tab opened with `?code=`
+    filled the code in. A QR decoder read the served code as the join address.
+
+Not tried with these features:
+
+- **A real phone, a phone's camera, or a second device.** The QR code was read by a decoder
+  on the same computer, from a server that listens on this computer only.
+- **AUTO**, the switch that sets the scene at every move.
+- **A link to an audio file.** Both test links were YouTube videos.
+- **The effects channel**, **SLOW ACTION**, **DELAY**, and changing an actor's speed, in the
+  browser. The database tests cover the last three.
+- **A long fight left running.** RUN was watched for a few seconds at a time.

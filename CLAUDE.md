@@ -17,7 +17,7 @@ A Call of Cthulhu 7th Edition tracker — backend-first, free hosted web app. Cu
 
 - `docs/context/` — 16 research docs on CoC 7e rules, prior art, and licensing, written for
   backend design. `00-INDEX.md` is the annotated index; `90-backend-implications.md` is the
-  synthesis (candidate entities, derived-value formulas, state machines, 155 open questions) and
+  synthesis (candidate entities, derived-value formulas, state machines, 163 open questions) and
   the starting point for any backend design work. Rules docs are `10`–`19`, environment `20`–`21`,
   runtime layer the two `30`s.
 - `docs/design/` — numbered design specs. `01-signup-wizard-spec.md` is the signup flow +
@@ -32,6 +32,12 @@ A Call of Cthulhu 7th Edition tracker — backend-first, free hosted web app. Cu
   and sound slots, story stages described through the five senses, and the Keeper's notes, for
   a table on one local network. `docs/design/15-play-table-slice.md`
   covers running it, filling a campaign in, and how it differs from specs `04` to `07`.
+- `backend/src/clock.rs`, `backend/src/join_qr.rs`, `backend/src/routes/clock.rs`,
+  `backend/src/routes/clues.rs`, and `keeper-clock.js`, `keeper-timeline.js` and
+  `play-clock.js` in `backend/web/` — the **table features of 2026-12-25** (user-requested):
+  sending to one phone only, the clue file and clue states, SET THE SCENE with an ambience
+  channel, the game clock with the action timeline, and joining by QR code. Specs `16` to
+  `20` in `docs/design/` cover them, one each, and `15` §10 is the index.
 - `backend/private/` — ignored by git. Story files and pictures that must not be committed.
 
 ## Decisions already made (don't re-litigate)
@@ -73,6 +79,14 @@ A Call of Cthulhu 7th Edition tracker — backend-first, free hosted web app. Cu
   **209 tests green** with it. Its gaps, deliberate for this pass: no accounts (a phone is
   trusted by the investigator id it holds, and the Keeper by one shared key), polling every two
   seconds in place of a live stream, and no undo. It is for a home network only.
+- Five table features were written by Claude's coding agents on 2026-12-25, because the owner
+  picked them from a list of suggestions and said to fan out and build them. This is another
+  explicit exception to the rule above. **254 tests green** with them. Migrations `0006` to
+  `0009` belong to them and are frozen like the earlier ones. The action timeline is the
+  owner's house rule and not the round structure of the published rules: there are no
+  rounds, and each actor acts once every K / speed seconds. Each of specs `16` to `20` lists
+  the choices the owner has not confirmed, and questions 156 to 163 in
+  `docs/context/90-backend-implications.md` gather them.
 - **When the owner asks for a campaign to be filled in** (said on 2026-12-24: "I will ask you to
   fill in the gaps for me"): the owner pastes a story, and Claude writes it in the format of
   `docs/design/03-scenario-format.md`, imports it with `bash backend/tools/table.sh`, and reads back

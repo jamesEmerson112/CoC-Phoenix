@@ -973,13 +973,53 @@ design could be written down. None has been confirmed.
      line for that, so such a node has no exit leading to it and the compiler warns that it
      cannot be reached. One answer is a keyword line. Another is to treat a link in the story's
      opening notes as an exit from every node. Found by converting a second story on 2026-12-24.
-     Related to question 135. *[product]*
+     Related to question 135. *[product]* **Answered in part on 2026-12-25:** the timed event
+     line of `03-scenario-format.md` §1.8 covers a node reached at a set time. A node reached
+     at no set time, such as an alarm, is still open.
 153. **Can a Sanity check hang from a roll result?** In `03-scenario-format.md` a Sanity line
      belongs to a node. A loss that follows only a passed or a failed roll is written into the
      result's text today. *[product]*
 154. **Does a story need a clock?** Story notes often give an action a cost in time and an
      event a time of day. Nothing in the format or the play table counts time. *[product]*
+     **Answered on 2026-12-25:** yes. The play table keeps a day and a time for each campaign,
+     and a story file can give an action a cost and an event a time
+     (`docs/design/19-game-clock-and-action-timeline.md`).
 155. **Should a read-aloud passage be able to carry a name?** The play table sends each passage
      to the phones on its own, which is enough for a letter or a page of a diary. The phone
      shows it with no heading, because a node's title is written for the Keeper and can give
-     the story away. *[product]*
+     the story away. *[product]* **Answered in part on 2026-12-25:** the phone's clue file
+     lists such a passage under its node's title. Question 161 asks whether that is
+     acceptable.
+
+### Choices made in the table features of 2026-12-25
+
+Added 2026-12-25 with `docs/design/16` to `20`. Each is a default that an agent chose so the
+feature could be built. None has been confirmed by the owner.
+
+156. **Is the action timeline the turn order for every kind of encounter?** The owner's house
+     rule has no rounds: each actor has a speed and acts once every K / speed seconds on the
+     encounter's clock. Section C.3 and question 88 assume rounds, and `10-chase-tracker.md`
+     orders a chase by DEX within a round. It is not decided whether the timeline replaces
+     rounds in a chase too, or in a fight only. Related to questions 88, 90 and 133.
+     *[product]*
+157. **What is an actor's speed?** The play table uses an investigator's Dexterity and lets the
+     Keeper type any number for another actor. With K at 500, Dexterity 50 acts every
+     10 seconds. Movement rate, a readied firearm and the weapon in hand do not enter.
+     *[product]* *[rules]*
+158. **What does one action hold, and which actions are slow?** SLOW ACTION costs two intervals
+     where DONE costs one. Nothing lists which actions are slow, so the Keeper decides each
+     time. *[product]*
+159. **How does an encounter's time reach the game clock?** Ending an encounter adds its whole
+     minutes, so a fight of 50 seconds adds nothing. Related to question 88. *[product]*
+160. **Does an investigator who joins late see what was sent before?** The clue file holds only
+     what was sent after the investigator joined. *[product]*
+161. **May a node's title reach the players?** The clue file gives a text sent without a title
+     the title of the current node, and a title can give the story away. Related to question
+     155. *[product]*
+162. **How private is an item sent to one phone?** With no accounts, the join reply lists every
+     investigator's id, so a player can open another seat and read its private item. A picture
+     slot that is filled again keeps its address, so a phone once sent that slot can load the
+     new picture. Related to question 128. *[product]*
+163. **What does SET THE SCENE do when a node names nothing?** A node with no music or ambience
+     leaves the channel playing, and music written before the first node is not used.
+     *[product]*

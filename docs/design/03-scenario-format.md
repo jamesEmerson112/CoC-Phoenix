@@ -104,22 +104,24 @@ it.
 - Location **Row C** A long row of orange roller doors.
 - Item **The Ledger** A cash book with names in three hands.
 - Music **Low Drone** https://www.youtube.com/watch?v=XXXXXXXXXXX Plays under the whole yard.
+- Ambience **Night Wind**
 - Sound **Chain Rattle**
 ```
 
-A prop line is a list item that starts with one of five words: `Character`, `Location`, `Item`,
-`Music` or `Sound`. `SFX` means the same as `Sound`. The name follows in bold. Anything after the
+A prop line is a list item that starts with one of six words: `Character`, `Location`, `Item`,
+`Music`, `Ambience` or `Sound`. `Ambience` was added on 2026-12-25, and
+`18-scene-and-ambience.md` covers it. `SFX` means the same as `Sound`. The name follows in bold. Anything after the
 name is a remark for the Keeper. On any prop line, the first word that starts with `http://` or
 `https://` is taken as the prop's link and left out of the remark.
 
 A prop names something the table will want to see or hear. Importing a story makes one empty
 **picture slot** for each character, location and item, and one empty **sound slot** for each
-piece of music and each sound effect. The Keeper fills a picture slot by pasting a picture into
+piece of music, each ambience and each sound effect. The Keeper fills a picture slot by pasting a picture into
 it, and fills a sound slot by pasting a link. The slots are placeholders: a story can be written
 and run before a single picture or link exists.
 
 A prop's id is its name turned into an id by the rule for node ids in §1.1, kept apart for each
-of the five kinds. The same name on two lines is the same prop. Naming a prop in a second node
+of the six kinds. The same name on two lines is the same prop. Naming a prop in a second node
 does not make a second slot. It records that the second node uses it too, so the Keeper's screen
 can put the right slots in front of the Keeper when the table reaches that node.
 
@@ -168,6 +170,31 @@ sent to the players' phones. Text meant to be shown to the players is read-aloud
 
 The diagram of §3 does not show stages. The Keeper's screen lists the nodes under their stage
 headings instead.
+
+### 1.8 Clues, timed events and time costs
+
+Three line shapes were added on 2026-12-25. A story written before them is still valid and
+means the same.
+
+```markdown
+- Clue **The Torn Ticket** Dated tomorrow. The ferry has not run for a year.
+- At **day 2, 06:30** [The mail boat comes](#the-pier) From wherever they are.
+- [Search the ticket hut](#the-ticket-hut) (30 min) The lock is stiff.
+```
+
+- A **clue line** names something the investigators can find. The Keeper marks each clue
+  hidden, hinted or found during play. It is not an exit. `17-clue-file-and-clue-states.md` §3
+  gives its rules.
+- A **timed event** starts with `At` and a time in bold, on the 24-hour clock, with day 1
+  meant when no day is written. When the game clock reaches it, the Keeper's screen offers a
+  button that moves the table to its node. It counts wherever the table is, so it is how a
+  story says that a node can be reached from anywhere at a set time.
+- A **time cost** is a mark in brackets straight after an exit's link. Taking that action
+  moves the game clock on by that much.
+
+`19-game-clock-and-action-timeline.md` §2 gives the rules of the last two. In the compiled
+graph of §4, clues are in `clues`, timed events in `timedEvents`, and an exit's cost in its
+`costMinutes`.
 
 ---
 
@@ -425,7 +452,8 @@ item, so files written for the first version stay valid.
   need it. This turns the graph into a graph with state and makes "which endings are reachable"
   a harder question. Question 135.
 - **Clues** as a separate kind of exit, drawn with a different arrow, so the Keeper can check
-  that every important node can be found in more than one way.
+  that every important node can be found in more than one way. A clue line exists since
+  2026-12-25 (§1.8), but it is not an exit and the compiler makes no such check.
 - **Chase and combat nodes** that open the matching tracker.
 - **Handouts as text** attached to a node. Pictures are in: a `Character`, `Location` or `Item`
   line makes a picture slot. See §1.6.
@@ -439,14 +467,18 @@ ran, and each of these had to be written as plain Keeper notes.
 - **A node that can be reached from anywhere.** The notes said that the causeway floods at six
   and strands the investigators wherever they are. No line shape says that. The node was written
   with no exit leading to it, and the compiler warns that it cannot be reached. Question 152.
+  The timed event of §1.8 now covers the case with a set time, as this one has. An alarm that
+  can go off at any moment still has no line.
 - **A Sanity check that follows a roll result.** A Sanity line belongs to a node. A loss that
   happens only when a roll is passed has to be written into the result's text, or given a node of
   its own. Question 153.
 - **A clock.** Notes such as "the climb costs half an hour" have nowhere to go but the Keeper's
-  notes, and nothing counts the time. Question 154.
+  notes, and nothing counts the time. Question 154. The game clock and the time cost of §1.8
+  now cover this.
 - **Named handouts.** A node can hold several read-aloud passages, and each is sent to the
   phones on its own, so a letter or a page of a logbook can be a second passage. It has no name
-  of its own. Question 155.
+  of its own. Question 155. Since 2026-12-25 the phone's clue file gives such a passage the
+  title of its node. A name of its own in the story file is still open.
 
 Two things in the notes fitted without a new rule. A choice of skills, such as "Spot Hidden, or
 Track would also do", is one roll line with the second skill in its remark. An exit that needs

@@ -1,7 +1,8 @@
 # Game Clock and Action Timeline
 
-**Status:** built on 2026-12-25 on the branch `feat/game-clock`. The server side is tested. The two
-pages have not been opened in a real browser. §7 says exactly what was checked.
+**Status:** built on 2026-12-25. The server side is tested, and §7 says exactly what its builder
+checked. Both pages were then checked in a browser with the other features of that day, and
+`15-play-table-slice.md` §10 says what was seen.
 
 This page covers three things: the campaign's game clock, the lines in a story file that use it,
 and the action timeline that takes the place of rounds and turns in a fight. §6 lists every
