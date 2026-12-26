@@ -10,6 +10,7 @@
  * - renderLobby: choosing or creating a campaign
  * - renderMap, renderNode, renderSenses, renderTable, renderPictures, renderSounds, renderShown,
  *   renderNotes, renderFeed: one function for each window
+ * - renderClues: the story's clues, each hidden, hinted or found
  * - phoneRows: what each investigator's phone privately holds
  * - oneButton: the button that sends one thing to one phone, with its list of names
  * - currentPlace: the current node and the stage it is under
@@ -53,10 +54,10 @@ const MAP_BOX_ROOM = 104;
 const MAX_PICTURE_BYTES = 16 * 1024 * 1024;
 
 /** Description: The campaign's windows, each drawn into the element with the id w- and its name. */
-const WINDOWS = ['map', 'table', 'notes', 'node', 'senses', 'pictures', 'sounds', 'shown', 'feed'];
+const WINDOWS = ['map', 'table', 'notes', 'node', 'clues', 'senses', 'pictures', 'sounds', 'shown', 'feed'];
 
 /** Description: The windows of each of the three columns, top to bottom, until the Keeper moves one. */
-const DEFAULT_LAYOUT = [['node', 'pictures'], ['map', 'table', 'notes'], ['shown', 'senses', 'sounds', 'feed']];
+const DEFAULT_LAYOUT = [['node', 'clues', 'pictures'], ['map', 'table', 'notes'], ['shown', 'senses', 'sounds', 'feed']];
 
 /** Description: The data type that marks a drag which began on this page. */
 const DRAG_TYPE = 'application/x-phoenix';
@@ -287,6 +288,7 @@ function render() {
   const html = {
     map: renderMap(), sounds: renderSounds(), node: renderNode(), senses: renderSenses(), pictures: renderPictures(),
     table: renderTable(), notes: renderNotes(), shown: renderShown(), feed: renderFeed(),
+    clues: renderClues(),
   };
   for (const name of WINDOWS) {
     const holder = document.getElementById(`w-${name}`);
@@ -1082,8 +1084,45 @@ function renderShown() {
 }
 
 /**
- * Description: Draws one row for each investigator, with what their phone alone holds and a
- * button that clears it. Something dropped on a row goes to that phone only.
+ * Description: Draws the story's clues: the current node's first, then the rest of its stage's,
+ * then all others. Each has three buttons for its state, and a found clue can be told to the
+ * phones.
+ * Inputs: none.
+ * Outputs: the window's HTML, with the number of found clues in its title.
+ */
+function renderClues() {
+  const { story, node, stage } = currentPlace();
+  const clues = state.snap.clues;
+  if (!clues.length) {
+    return win('CLUES', '<div class="sub">The story names no clues yet. In the story file, a clue is a line like "- Clue **The Torn Ticket** What it means, for the Keeper only."</div>');
+  }
+  const titles = (list, ids) => list.filter(item => ids.includes(item.id)).map(item => item.title);
+  const row = clue => {
+    const places = titles(story.stages || [], clue.stageIds).concat(titles(story.nodes, clue.nodeIds)).join(' · ') || 'The whole story';
+    const buttons = ['hidden', 'hinted', 'found'].map(to =>
+      `<button class="${clue.state === to ? 'on' : ''}" data-act="setclue" data-slug="${esc(clue.slug)}" data-state="${to}">${to.toUpperCase()}</button>`).join('');
+    return `<div class="clue"><b>${esc(clue.name)}</b><div class="small">${esc(places)}</div>`
+      + (clue.remark ? `<div class="sub">${esc(clue.remark)}</div>` : '')
+      + `<div class="row"><div class="seg grow">${buttons}</div>`
+      + (clue.state === 'found' ? `<button data-act="tellclue" data-slug="${esc(clue.slug)}" title="Send the clue's name to every phone. The remark is not sent.">TELL</button>` : '')
+      + '</div></div>';
+  };
+  const here = [], nearby = [], others = [];
+  for (const clue of clues) {
+    if (node && clue.nodeIds.includes(node.id)) here.push(clue);
+    else if (stage && (clue.stageIds.includes(stage.id) || clue.nodeIds.some(id => stage.nodeIds.includes(id)))) nearby.push(clue);
+    else others.push(clue);
+  }
+  const section = (label, list) => (list.length ? `<div class="sec">${label}</div>${list.map(row).join('')}` : '');
+  const found = clues.filter(clue => clue.state === 'found').length;
+  return win(`CLUES ${found}/${clues.length}`, '<div class="scroll">' + section('IN THIS NODE', here)
+    + section('ELSEWHERE IN THIS STAGE', nearby) + section('THE REST OF THE STORY', others) + '</div>');
+}
+
+/**
+ * Description: Draws one row for each investigator, with what their phone alone holds, how many
+ * entries its clue file has, and a button that clears the private item. Something dropped on a
+ * row goes to that phone only.
  * Inputs: none.
  * Outputs: the HTML of the rows, or nothing while nobody has joined.
  * Constraints: a row does not carry the class who, because a picture dropped on that class is
@@ -1097,7 +1136,7 @@ function phoneRows() {
       ? `<img draggable="false" src="/table/pictures/${picture.id}/file?v=${state.bust[`${picture.kind}/${picture.slug}`] || 0}" alt="">`
       : '';
     const what = !held ? 'Nothing private.' : held.kind === 'picture' ? `Picture: ${held.title}` : held.text;
-    return `<div class="onephone" data-phone="${investigator.id}">${thumb}<div class="grow"><b>${esc(investigator.name)}</b><div class="sub" title="${esc(what)}">${esc(what)}</div></div>`
+    return `<div class="onephone" data-phone="${investigator.id}">${thumb}<div class="grow"><b>${esc(investigator.name)}</b> <span class="small">CLUE FILE ${investigator.handoutCount}</span><div class="sub" title="${esc(what)}">${esc(what)}</div></div>`
       + (held ? `<button class="quiet" data-act="clearone" data-to="${investigator.id}">CLEAR</button>` : '') + '</div>';
   };
   const rows = state.snap.investigators.map(row).join('');
@@ -1241,6 +1280,13 @@ async function act(name, data, target) {
     } else if (name === 'clearone') {
       if (!data.to) throw new Error('No investigator was named, so nothing was cleared.');
       await api('POST', `${base}/show`, { kind: 'clear', investigatorId: data.to });
+    } else if (name === 'setclue') {
+      await api('PUT', `${base}/clues/${encodeURIComponent(data.slug)}`, { state: data.state });
+    } else if (name === 'tellclue') {
+      const clue = state.snap.clues.find(item => item.slug === data.slug);
+      if (!clue) throw new Error('The story no longer names that clue, so nothing was sent.');
+      await api('POST', `${base}/show`, { kind: 'text', title: clue.name, text: clue.name });
+      state.message = `Every phone was told: ${clue.name}.`;
     } else if (name === 'resetlayout') {
       state.layout = DEFAULT_LAYOUT.map(column => column.slice());
       localStorage.removeItem(SAVED_LAYOUT);

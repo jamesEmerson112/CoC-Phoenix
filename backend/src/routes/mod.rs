@@ -1,6 +1,7 @@
 //! HTTP surface. No auth in this pass (spec § 10 keeps accounts out of v1 signup).
 
 pub mod characters;
+pub mod clues;
 pub mod content;
 pub mod pages;
 pub mod table;

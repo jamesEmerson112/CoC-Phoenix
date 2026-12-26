@@ -8,6 +8,7 @@
 //! - `Stage`, `Sense`, `SenseLine`, `SENSES`: a part of the story and what it is like to the
 //!   five senses
 //! - `Prop`, `PropKind`: a character, location, item, music or sound named by the story
+//! - `Clue`, `CluePlaces`: something the players can find out, and everywhere the story names it
 //! - `Diagnostic`, `Severity`: one error or warning with its line number
 
 use serde::Serialize;
@@ -46,6 +47,7 @@ const SENSE_WORDS: [(&str, Sense); 8] = [
 /// - `stages`: every stage in file order. A story may have none.
 /// - `nodes`: every node in file order.
 /// - `props`: props named before the first node, which belong to the whole story.
+/// - `clues`: clues named before the first node and outside any stage.
 /// - `diagnostics`: errors and warnings in line order.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +58,7 @@ pub struct Graph {
     pub stages: Vec<Stage>,
     pub nodes: Vec<Node>,
     pub props: Vec<Prop>,
+    pub clues: Vec<Clue>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -68,6 +71,7 @@ pub struct Graph {
 /// - `notes`: the prose between the heading and the stage's first node, kept as written.
 /// - `senses`: what the investigators see, hear, smell, touch and taste all through the stage.
 /// - `props`: characters, locations, items, music and sounds that belong to the whole stage.
+/// - `clues`: clues that belong to the whole stage.
 /// - `node_ids`: the nodes under the stage, in file order.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -78,6 +82,7 @@ pub struct Stage {
     pub notes: String,
     pub senses: Vec<SenseLine>,
     pub props: Vec<Prop>,
+    pub clues: Vec<Clue>,
     pub node_ids: Vec<String>,
 }
 
@@ -95,6 +100,7 @@ pub struct Stage {
 /// - `sanity_checks`: Sanity checks that happen in this node.
 /// - `senses`: what the investigators sense in this node only, on top of its stage.
 /// - `props`: characters, locations, items, music and sounds this node names.
+/// - `clues`: clues this node names.
 /// - `is_ending`: true when nothing leads out of the node.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +116,7 @@ pub struct Node {
     pub sanity_checks: Vec<SanityCheck>,
     pub senses: Vec<SenseLine>,
     pub props: Vec<Prop>,
+    pub clues: Vec<Clue>,
     pub is_ending: bool,
 }
 
@@ -230,6 +237,37 @@ pub struct Prop {
     pub remark: String,
     pub url: Option<String>,
     pub line: usize,
+}
+
+/// Description: Something the players can find out, named by one line of the story. It is not an
+/// exit and leads nowhere.
+/// Fields:
+/// - `name`: the bold text of the line.
+/// - `slug`: the id made from the name.
+/// - `remark`: the text after the name, for the Keeper only.
+/// - `line`: the line number.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Clue {
+    pub name: String,
+    pub slug: String,
+    pub remark: String,
+    pub line: usize,
+}
+
+/// Description: One clue with everywhere the story names it.
+/// Fields:
+/// - `name`, `slug`: the clue's name as first written, and its id.
+/// - `remark`: the first remark the story gives it.
+/// - `node_ids`: the nodes that name it.
+/// - `stage_ids`: the stages that name it between their heading and their first node.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CluePlaces {
+    pub name: String,
+    pub slug: String,
+    pub remark: String,
+    pub node_ids: Vec<String>,
+    pub stage_ids: Vec<String>,
 }
 
 /// Description: Whether a diagnostic stops the story from being used.
@@ -354,6 +392,48 @@ impl Graph {
         for node in &self.nodes {
             for prop in &node.props {
                 found.push((Some(node.id.as_str()), prop));
+            }
+        }
+        found
+    }
+
+    /// Description: Gathers the story's clue lines into one entry for each clue. The same name on
+    /// two lines is the same clue.
+    /// Inputs: none.
+    /// Outputs: the clues in the order the file first names them.
+    pub fn clue_places(&self) -> Vec<CluePlaces> {
+        let mut lines: Vec<(&Clue, Option<&String>, Option<&String>)> =
+            self.clues.iter().map(|clue| (clue, None, None)).collect();
+        for stage in &self.stages {
+            lines.extend(stage.clues.iter().map(|clue| (clue, None, Some(&stage.id))));
+        }
+        for node in &self.nodes {
+            lines.extend(node.clues.iter().map(|clue| (clue, Some(&node.id), None)));
+        }
+        lines.sort_by_key(|(clue, _, _)| clue.line);
+
+        let mut found: Vec<CluePlaces> = Vec::new();
+        for (clue, node_id, stage_id) in lines {
+            let known = found.iter().position(|place| place.slug == clue.slug);
+            let at = known.unwrap_or(found.len());
+            if known.is_none() {
+                found.push(CluePlaces {
+                    name: clue.name.clone(),
+                    slug: clue.slug.clone(),
+                    remark: String::new(),
+                    node_ids: Vec::new(),
+                    stage_ids: Vec::new(),
+                });
+            }
+            let place = &mut found[at];
+            if place.remark.is_empty() {
+                place.remark = clue.remark.clone();
+            }
+            if let Some(id) = node_id.filter(|id| !place.node_ids.contains(id)) {
+                place.node_ids.push(id.clone());
+            }
+            if let Some(id) = stage_id.filter(|id| !place.stage_ids.contains(id)) {
+                place.stage_ids.push(id.clone());
             }
         }
         found
@@ -552,6 +632,10 @@ impl Parser {
                     }
                     return;
                 }
+                if let Some(clue) = self.read_clue(&line[2..], number) {
+                    self.graph.clues.push(clue);
+                    return;
+                }
             }
             if self.have_title && self.graph.nodes.is_empty() {
                 self.synopsis.push(line.trim().to_string());
@@ -706,8 +790,8 @@ impl Parser {
     /// - `line`: the whole line.
     /// - `is_item`: true when the line is a top-level list item.
     /// - `number`: the line number.
-    /// Outputs: none. A sense line or a prop line is kept as such, and any other line becomes
-    /// part of the stage's notes.
+    /// Outputs: none. A sense line, a prop line or a clue line is kept as such, and any other
+    /// line becomes part of the stage's notes.
     fn read_stage_line(&mut self, line: &str, is_item: bool, number: usize) {
         if !is_item {
             let text = line.strip_prefix('>').map(str::trim).unwrap_or(line);
@@ -726,6 +810,10 @@ impl Parser {
             if let Some(prop) = self.read_prop(kind, body, number) {
                 self.stage().props.push(prop);
             }
+            return;
+        }
+        if let Some(clue) = self.read_clue(body, number) {
+            self.stage().clues.push(clue);
             return;
         }
         self.add_stage_note(line, number);
@@ -785,6 +873,10 @@ impl Parser {
             if let Some(prop) = self.read_prop(kind, body, number) {
                 self.node().props.push(prop);
             }
+            return;
+        }
+        if let Some(clue) = self.read_clue(body, number) {
+            self.node().clues.push(clue);
             return;
         }
 
@@ -957,6 +1049,38 @@ impl Parser {
             slug: id,
             remark: words.join(" "),
             url,
+            line: number,
+        })
+    }
+
+    /// Description: Reads a clue line, which is the word Clue, a name in bold and a remark.
+    /// Inputs:
+    /// - `body`: the item's text after the list marker.
+    /// - `number`: the line number.
+    /// Outputs: the clue, or `None` when the item is not a clue line.
+    /// Constraints: an item that starts with the word Clue and has no usable bold name straight
+    /// after it is left to be an ordinary line, with a warning. A story written before clue lines
+    /// existed may hold such an item, and it must stay valid.
+    fn read_clue(&mut self, body: &str, number: usize) -> Option<Clue> {
+        if !starts_with_word(body, "clue") {
+            return None;
+        }
+        let rest = body["clue".len()..].trim_start();
+        let named = bold(rest)
+            .filter(|_| rest.starts_with("**"))
+            .map(|(name, end)| (slug(&name), name, end))
+            .filter(|(id, _, _)| !id.is_empty());
+        let Some((id, name, end)) = named else {
+            self.warning(
+                number,
+                "This line was not read as a clue. A clue needs its name in bold, like: Clue **The Torn Ticket**",
+            );
+            return None;
+        };
+        Some(Clue {
+            name,
+            slug: id,
+            remark: rest[end..].trim().to_string(),
             line: number,
         })
     }
@@ -1518,6 +1642,48 @@ Cold and wide. The looms have not run for a year.
     fn a_prop_line_without_a_bold_name_is_an_error() {
         let graph = compile("# T\n\n## A\n\n- Character Mr. Okafor\n");
         assert_eq!(errors(&graph).len(), 1);
+    }
+
+    #[test]
+    fn a_clue_line_keeps_its_name_and_remark_wherever_it_sits() {
+        let graph = compile(
+            "# T\n\n- Clue **The Empty Berth** Nobody says whose.\n\n# Stage 1: The Pier\n\n- Clue **Wet Rope**\n\n## A\n\n- Clue **The Torn Ticket** Dated *tomorrow*.\n- [Go on](#b)\n\n## B\n",
+        );
+        assert_eq!(graph.diagnostics, Vec::new());
+        assert_eq!(graph.clues[0].name, "The Empty Berth");
+        assert_eq!(graph.stages[0].clues[0].remark, "");
+        let clue = &graph.nodes[0].clues[0];
+        assert_eq!((clue.slug.as_str(), clue.line), ("the-torn-ticket", 11));
+        assert_eq!(clue.remark, "Dated *tomorrow*.");
+        assert_eq!(graph.nodes[0].exits.len(), 1);
+        assert_eq!(graph.nodes[0].keeper_notes, "");
+        assert_eq!(graph.synopsis, "");
+        assert!(!mermaid(&graph).contains("Ticket"));
+    }
+
+    #[test]
+    fn a_clue_named_in_two_places_is_one_clue() {
+        let graph = compile(
+            "# T\n\n# Stage 1: S\n\n- Clue **Salt**\n\n## A\n\n- Clue **Ash**\n- Clue **Salt** On the sill.\n- [Go](#b)\n\n## B\n\n- Clue **Salt** Again.\n",
+        );
+        let places = graph.clue_places();
+        assert_eq!(places.len(), 2);
+        assert_eq!((places[0].name.as_str(), places[0].remark.as_str()), ("Salt", "On the sill."));
+        assert_eq!(places[0].node_ids, ["a", "b"]);
+        assert_eq!(places[0].stage_ids, ["stage-1-s"]);
+        assert_eq!(places[1].node_ids, ["a"]);
+    }
+
+    #[test]
+    fn a_clue_line_without_a_bold_name_stays_what_it_was() {
+        let graph = compile(
+            "# T\n\n## A\n\n- Clue: the **ticket** is torn\n- Clue **!**\n- Clues are few\n- Clue [Go on](#b)\n\n## B\n",
+        );
+        assert!(!graph.has_errors());
+        assert_eq!(graph.diagnostics.len(), 3);
+        assert_eq!(graph.nodes[0].clues, Vec::new());
+        assert_eq!(graph.nodes[0].exits.len(), 1);
+        assert_eq!(graph.nodes[0].keeper_notes.lines().count(), 3);
     }
 
     #[test]
