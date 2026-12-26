@@ -330,6 +330,7 @@ async fn keeper_snapshot(
         "sounds": sounds,
         "feed": feed,
         "notes": notes_json(&state.pool).await?,
+        "clock": super::clock::keeper_clock(&state.pool, id).await?,
         "phonesCanConnect": state.open_to_network,
         "lanAddress": if state.open_to_network { lan_address() } else { None },
     })))
@@ -1008,6 +1009,7 @@ async fn player_snapshot(State(state): State<AppState>, AppPath(id): AppPath<Uui
         "party": party,
         "shown": row.try_get::<Option<Value>, _>("shown")?,
         "shownSeq": row.try_get::<i64, _>("shown_seq")?,
+        "clock": super::clock::phone_clock(&state.pool, campaign_id).await?,
     })))
 }
 
@@ -1277,7 +1279,7 @@ async fn notes_json(pool: &PgPool) -> AppResult<Vec<Value>> {
 /// - `state`: the shared state, which holds the key.
 /// - `headers`: the request headers.
 /// Outputs: nothing on success, or a 401 error.
-fn require_keeper(state: &AppState, headers: &HeaderMap) -> AppResult<()> {
+pub(super) fn require_keeper(state: &AppState, headers: &HeaderMap) -> AppResult<()> {
     let sent = headers
         .get(KEEPER_KEY_HEADER)
         .and_then(|v| v.to_str().ok())
@@ -1313,7 +1315,7 @@ async fn campaign_by_code(pool: &PgPool, code: &str) -> AppResult<(Uuid, String)
 /// - `kind`: a short word for the kind of line.
 /// - `body`: the line as the Keeper reads it.
 /// Outputs: nothing on success.
-async fn add_feed<'e, E>(exec: E, campaign_id: Uuid, kind: &str, body: &str) -> AppResult<()>
+pub(super) async fn add_feed<'e, E>(exec: E, campaign_id: Uuid, kind: &str, body: &str) -> AppResult<()>
 where
     E: sqlx::Executor<'e, Database = sqlx::Postgres>,
 {
@@ -1363,7 +1365,7 @@ fn stat_max(sheet: &Value, field: &str) -> i32 {
 /// Inputs:
 /// - `id`: the campaign id the request named.
 /// Outputs: a function that maps a database error to the API's error type.
-fn not_found_on_missing_campaign(id: Uuid) -> impl Fn(sqlx::Error) -> AppError {
+pub(super) fn not_found_on_missing_campaign(id: Uuid) -> impl Fn(sqlx::Error) -> AppError {
     move |error| match &error {
         sqlx::Error::Database(db) if db.is_foreign_key_violation() => {
             AppError::NotFound(format!("campaign {id}"))

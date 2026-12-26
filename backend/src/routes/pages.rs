@@ -27,7 +27,7 @@ struct WebFile {
 }
 
 /// Description: Every file the front end is made of. Nothing else is served.
-const WEB_FILES: [WebFile; 6] = [
+const WEB_FILES: [WebFile; 8] = [
     WebFile {
         name: "keeper.html",
         folder: "web",
@@ -57,6 +57,18 @@ const WEB_FILES: [WebFile; 6] = [
         folder: "web",
         mime: "text/javascript; charset=utf-8",
         embedded: include_str!("../../web/play.js"),
+    },
+    WebFile {
+        name: "keeper-clock.js",
+        folder: "web",
+        mime: "text/javascript; charset=utf-8",
+        embedded: include_str!("../../web/keeper-clock.js"),
+    },
+    WebFile {
+        name: "play-clock.js",
+        folder: "web",
+        mime: "text/javascript; charset=utf-8",
+        embedded: include_str!("../../web/play-clock.js"),
     },
     WebFile {
         name: "example_story.md",

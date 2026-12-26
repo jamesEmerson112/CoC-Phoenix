@@ -235,3 +235,15 @@ body.desk { min-height: 100vh; background: repeating-conic-gradient(var(--paper)
 .notepic { display: block; max-width: 100%; max-height: 72vh; margin: 0 auto; }
 .kn { margin: 0 0 7px; line-height: 1.4; }
 .kn.head { margin-top: 10px; text-transform: uppercase; letter-spacing: .06em; border-bottom: 1px dotted var(--paper); }
+
+/* The game clock */
+.gameclock { display: flex; justify-content: space-between; align-items: baseline; border: 1px solid var(--paper); padding: 2px 10px 4px; }
+.gameclock span { font-size: 16px; letter-spacing: .06em; }
+.gameclock b { font-size: 46px; line-height: 1.1; }
+.clocksteps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin-top: 8px; }
+.clocksteps button { padding: 5px 0; font-size: 11px; white-space: nowrap; }
+.clockset { margin-top: 8px; }
+.clockset input { width: 58px; padding: 3px 6px; }
+.clockset button { padding: 3px 9px; font-size: 12px; }
+.when { display: flex; justify-content: space-between; align-items: baseline; padding: 2px 8px; border: 1px solid var(--paper); border-top: 0; font-size: 12px; letter-spacing: .06em; }
+.when b { font-size: 17px; line-height: 1.2; }

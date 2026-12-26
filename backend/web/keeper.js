@@ -51,10 +51,10 @@ const MAP_BOX_ROOM = 104;
 const MAX_PICTURE_BYTES = 16 * 1024 * 1024;
 
 /** Description: The campaign's windows, each drawn into the element with the id w- and its name. */
-const WINDOWS = ['map', 'table', 'notes', 'node', 'senses', 'pictures', 'sounds', 'shown', 'feed'];
+const WINDOWS = ['map', 'table', 'notes', 'node', 'senses', 'pictures', 'sounds', 'shown', 'feed', 'clock'];
 
 /** Description: The windows of each of the three columns, top to bottom, until the Keeper moves one. */
-const DEFAULT_LAYOUT = [['node', 'pictures'], ['map', 'table', 'notes'], ['shown', 'senses', 'sounds', 'feed']];
+const DEFAULT_LAYOUT = [['node', 'pictures'], ['map', 'table', 'notes'], ['clock', 'shown', 'senses', 'sounds', 'feed']];
 
 /** Description: The data type that marks a drag which began on this page. */
 const DRAG_TYPE = 'application/x-phoenix';
@@ -283,6 +283,7 @@ function render() {
   const html = {
     map: renderMap(), sounds: renderSounds(), node: renderNode(), senses: renderSenses(), pictures: renderPictures(),
     table: renderTable(), notes: renderNotes(), shown: renderShown(), feed: renderFeed(),
+    clock: renderClock(),
   };
   for (const name of WINDOWS) {
     const holder = document.getElementById(`w-${name}`);
@@ -1255,6 +1256,8 @@ async function act(name, data, target) {
     } else if (name === 'stopcue') {
       const player = document.getElementById(`player-${data.kind}`);
       if (player) player.remove();
+    } else if (name.startsWith('clock-')) {
+      await clockAct(name, data);
     } else if (name === 'editor') {
       return await openEditor();
     } else if (name === 'gaps') {

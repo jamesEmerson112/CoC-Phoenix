@@ -274,7 +274,7 @@ function renderTop() {
     + cell('sanity', 'SANITY', me.sanity, 99)
     + cell('luck', 'LUCK', me.luck, null)
     + cell('mp', 'MP', me.mp, derived.magicPoints)
-    + '</div></div>';
+    + `</div>${whenHtml()}</div>`;
 }
 
 /**
