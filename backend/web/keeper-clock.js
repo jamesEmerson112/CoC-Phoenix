@@ -16,7 +16,7 @@
 const CLOCK_STEPS = [['+1 MIN', 1], ['+10 MIN', 10], ['+30 MIN', 30], ['+1 H', 60], ['+6 H', 360]];
 
 /** Description: The action that pressing Enter runs in each field of this file, by the field's id. */
-const CLOCK_ENTER = { 'clock-day': 'clock-set', 'clock-time': 'clock-set' };
+const CLOCK_ENTER = { 'clock-day': 'clock-set', 'clock-time': 'clock-set', 'actor-name': 'clock-actor', 'actor-speed': 'clock-actor' };
 
 document.addEventListener('keydown', onClockKey);
 
@@ -137,6 +137,8 @@ async function clockAct(name, data) {
     await api('PUT', `${base}/clock/settings`, { onPhones: !state.snap.clock.onPhones });
   } else if (name === 'clock-event') {
     await api('POST', `${base}/clock/events`, { key: data.key, action: data.do });
+  } else {
+    await timelineAct(name, data);
   }
 }
 
@@ -148,8 +150,9 @@ async function clockAct(name, data) {
  */
 function onClockKey(event) {
   if (event.key !== 'Enter' || event.isComposing) return;
-  const name = CLOCK_ENTER[event.target.id];
-  if (name) act(name, {});
+  const id = event.target.id || '';
+  if (CLOCK_ENTER[id]) act(CLOCK_ENTER[id], {});
+  else if (id.startsWith('speed-')) act('clock-speed', { id: id.slice(6) });
 }
 
 /**

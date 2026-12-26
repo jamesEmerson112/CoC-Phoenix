@@ -212,6 +212,7 @@ async function poll() {
     if (error.status === 404) leaveRoom();
     return;
   }
+  takeEncounter(snap);
   const before = state.snap ? state.snap.me : null;
   if (before) {
     for (const field of ['hp', 'sanity', 'luck', 'mp']) {
@@ -249,6 +250,7 @@ function render() {
       search.setSelectionRange(search.value.length, search.value.length);
     }
   }
+  tickEncounter();
   renderOverlay();
 }
 
@@ -274,7 +276,7 @@ function renderTop() {
     + cell('sanity', 'SANITY', me.sanity, 99)
     + cell('luck', 'LUCK', me.luck, null)
     + cell('mp', 'MP', me.mp, derived.magicPoints)
-    + `</div>${whenHtml()}</div>`;
+    + `</div>${whenHtml()}<div id="encounter"></div></div>`;
 }
 
 /**

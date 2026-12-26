@@ -334,6 +334,7 @@ async fn keeper_snapshot(
         "feed": feed,
         "notes": notes_json(&state.pool).await?,
         "clock": super::clock::keeper_clock(&state.pool, id).await?,
+        "encounter": super::clock::keeper_encounter(&state.pool, id).await?,
         "phonesCanConnect": state.open_to_network,
         "lanAddress": if state.open_to_network { lan_address() } else { None },
     })))
@@ -1014,6 +1015,7 @@ async fn player_snapshot(State(state): State<AppState>, AppPath(id): AppPath<Uui
         "shown": row.try_get::<Option<Value>, _>("shown")?,
         "shownSeq": row.try_get::<i64, _>("shown_seq")?,
         "clock": super::clock::phone_clock(&state.pool, campaign_id).await?,
+        "encounter": super::clock::phone_encounter(&state.pool, campaign_id, id).await?,
     })))
 }
 
@@ -1337,7 +1339,7 @@ where
 /// - `sheet`: the frozen sheet.
 /// - `subject`: the name as the phone or the story wrote it, in any case.
 /// Outputs: the name as the sheet spells it and its value, or `None`.
-fn sheet_value(sheet: &Value, subject: &str) -> Option<(String, i32)> {
+pub(super) fn sheet_value(sheet: &Value, subject: &str) -> Option<(String, i32)> {
     for list in ["skills", "characteristics"] {
         for entry in sheet.get(list).and_then(Value::as_array).into_iter().flatten() {
             let name = entry.get("name").and_then(Value::as_str).unwrap_or("");

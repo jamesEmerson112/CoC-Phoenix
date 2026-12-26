@@ -254,3 +254,25 @@ body.desk { min-height: 100vh; background: repeating-conic-gradient(var(--paper)
 .timed.due { background: var(--paper); color: var(--ink); border: 0; padding: 6px 8px; margin-bottom: 6px; }
 .timed.due .row + b { font-size: 16px; }
 .timed.due button { color: var(--paper); margin-top: 5px; }
+
+/* The action timeline */
+.timebuttons { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin: 11px 3px 9px; }
+.actor { border: 1px solid var(--paper); padding: 5px 8px 6px; margin-top: 7px; }
+.actor.due { border-width: 3px; padding: 3px 6px 4px; }
+.actor .l1 { display: flex; align-items: baseline; gap: 8px; }
+.actor .l1 b { flex: 1; min-width: 0; font-size: 15px; }
+.actor .l1 span { font-size: 17px; }
+.actor.due .l1 { background: var(--paper); color: var(--ink); padding: 1px 6px; }
+.actor .row { margin-top: 6px; gap: 5px; flex-wrap: wrap; }
+.actor.due .row:nth-child(2) { margin: 9px 3px 8px; gap: 10px; }
+.actor button { font-size: 11px; padding: 3px 7px; }
+.actor input { width: 52px; padding: 2px 5px; font-size: 12px; }
+.numbers { display: grid; grid-template-columns: 1fr 58px; gap: 5px 8px; align-items: center; font-size: 11px; letter-spacing: .04em; }
+.numbers input { padding: 2px 5px; font-size: 12px; min-width: 0; }
+.yourturn { background: var(--paper); color: var(--ink); text-align: center; font-size: 28px; letter-spacing: .08em; padding: 5px 0 7px; margin-top: 7px; }
+.nextup { border: 1px solid var(--paper); margin-top: 7px; font-size: 12px; }
+.nextup div { display: grid; grid-template-columns: 1fr 66px 48px; gap: 6px; padding: 1px 8px; }
+.nextup div + div { border-top: 1px dotted var(--paper); }
+.nextup div.now { background: var(--paper); color: var(--ink); }
+.nextup span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nextup span + span { text-align: right; }
