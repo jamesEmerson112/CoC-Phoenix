@@ -68,13 +68,14 @@ async fn a_private_item_reaches_one_phone_only() {
     assert_eq!(mine["shown"]["text"], "Everyone sees the gate.");
     let other = ok(&app, "GET", &format!("/table/play/{second}"), Value::Null).await;
     assert_eq!(other["privateShown"]["text"], "For Tobias.");
+    sweep(&[&campaign]).await;
 }
 
 #[tokio::test]
 async fn a_private_send_to_another_campaign_is_refused() {
     let Some(app) = boot().await else { return };
     let (campaign, _) = new_campaign(&app).await;
-    let (_, other_code) = new_campaign(&app).await;
+    let (other, other_code) = new_campaign(&app).await;
     let stranger = seat(&app, &other_code, "Ines Varro").await;
 
     let body = json!({ "kind": "text", "text": SECRET, "investigatorId": stranger });
@@ -88,6 +89,7 @@ async fn a_private_send_to_another_campaign_is_refused() {
     assert_eq!(snapshot["feed"], json!([]));
     let theirs = ok(&app, "GET", &format!("/table/play/{stranger}"), Value::Null).await;
     assert_eq!(theirs["privateShown"], Value::Null);
+    sweep(&[&campaign, &other]).await;
 }
 
 /// Description: Checks the whole reply of every route a phone reads for words it may not hold.
@@ -115,6 +117,34 @@ async fn phone_holds_nothing_of(app: &Router, investigator: &str, code: &str, se
     let snapshot: Value = serde_json::from_str(&replies[0].1).unwrap();
     assert_eq!(snapshot["privateShown"], Value::Null);
     assert_eq!(snapshot["privateShownSeq"], 0);
+}
+
+/// Description: Removes the campaigns a test made, with the investigators seated at them and the
+/// characters those investigators were made from, so that a test leaves the database as it
+/// found it.
+/// Inputs:
+/// - `campaigns`: the ids of the campaigns to remove.
+/// Outputs: none. It reads `DATABASE_URL`, and panics when the database refuses.
+async fn sweep(campaigns: &[&str]) {
+    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
+    let pool = db::connect(&url, 1).await.expect("connect");
+    let campaigns: Vec<String> = campaigns.iter().map(|id| id.to_string()).collect();
+    let characters: Vec<String> =
+        sqlx::query_scalar("SELECT character_id::text FROM table_investigators WHERE campaign_id::text = ANY($1)")
+            .bind(&campaigns)
+            .fetch_all(&pool)
+            .await
+            .expect("find the characters");
+    sqlx::query("DELETE FROM table_campaigns WHERE id::text = ANY($1)")
+        .bind(&campaigns)
+        .execute(&pool)
+        .await
+        .expect("remove the campaigns");
+    sqlx::query("DELETE FROM characters WHERE id::text = ANY($1)")
+        .bind(&characters)
+        .execute(&pool)
+        .await
+        .expect("remove the characters");
 }
 
 /// Description: Connects to the test database and builds the server's routes.

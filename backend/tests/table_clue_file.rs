@@ -28,7 +28,7 @@ const STORY: &str = "# The Silent Buoy\n\n- Clue **The Missing Bell** Sold in sp
 
 #[tokio::test]
 async fn a_private_entry_is_in_one_clue_file_only() {
-    let Some((app, _)) = boot().await else { return };
+    let Some((app, pool)) = boot().await else { return };
     let (campaign, code) = new_campaign(&app).await;
     let first = seat(&app, &code, "Mara Quill").await;
     let second = seat(&app, &code, "Tobias Fenn").await;
@@ -65,11 +65,12 @@ async fn a_private_entry_is_in_one_clue_file_only() {
     let snapshot = ok(&app, "GET", &format!("/table/campaigns/{campaign}"), Value::Null).await;
     assert_eq!(snapshot["investigators"][0]["handoutCount"], 3);
     assert_eq!(snapshot["investigators"][1]["handoutCount"], 1);
+    sweep(&pool, &[&campaign]).await;
 }
 
 #[tokio::test]
 async fn a_clue_file_starts_when_the_investigator_joins() {
-    let Some((app, _)) = boot().await else { return };
+    let Some((app, pool)) = boot().await else { return };
     let (campaign, code) = new_campaign(&app).await;
     let base = format!("/table/campaigns/{campaign}");
     let early = seat(&app, &code, "Mara Quill").await;
@@ -88,6 +89,7 @@ async fn a_clue_file_starts_when_the_investigator_joins() {
     assert_eq!(all.len(), 2, "a clear is not an entry");
     assert_eq!((&all[0]["title"], &all[0]["named"]), (&json!("The Slipway"), &json!(false)));
     assert_eq!(all[1]["title"], "From the Keeper");
+    sweep(&pool, &[&campaign]).await;
 }
 
 #[tokio::test]
@@ -121,11 +123,12 @@ async fn a_picture_entry_outlives_its_picture() {
     let removed = handouts(&app, &phone.0).await;
     assert_eq!(removed.len(), 2);
     assert_eq!((&removed[0]["title"], &removed[0]["gone"]), (&json!("lamp room"), &json!(true)));
+    sweep(&pool, &[&campaign]).await;
 }
 
 #[tokio::test]
 async fn clue_states_change_and_survive_an_import() {
-    let Some((app, _)) = boot().await else { return };
+    let Some((app, pool)) = boot().await else { return };
     let (campaign, code) = new_campaign(&app).await;
     let base = format!("/table/campaigns/{campaign}");
     let phone = seat(&app, &code, "Mara Quill").await;
@@ -170,6 +173,7 @@ async fn clue_states_change_and_survive_an_import() {
             assert!(!reply.contains(secret), "{route} tells a phone about a clue: {reply}");
         }
     }
+    sweep(&pool, &[&campaign]).await;
 }
 
 /// Description: Reads every route a phone uses, as one investigator's phone, and checks that the
@@ -250,6 +254,33 @@ async fn file_picture(app: &Router, campaign: &str, slug: &str) -> String {
     assert_eq!(status, StatusCode::OK, "{text}");
     let filed: Value = serde_json::from_str(&text).unwrap();
     filed["id"].as_str().unwrap().to_string()
+}
+
+/// Description: Removes the campaigns a test made, with the investigators seated at them and the
+/// characters those investigators were made from, so that a test leaves the database as it
+/// found it.
+/// Inputs:
+/// - `pool`: the database.
+/// - `campaigns`: the ids of the campaigns to remove.
+/// Outputs: none. It panics when the database refuses.
+async fn sweep(pool: &PgPool, campaigns: &[&str]) {
+    let campaigns: Vec<String> = campaigns.iter().map(|id| id.to_string()).collect();
+    let characters: Vec<String> =
+        sqlx::query_scalar("SELECT character_id::text FROM table_investigators WHERE campaign_id::text = ANY($1)")
+            .bind(&campaigns)
+            .fetch_all(pool)
+            .await
+            .expect("find the characters");
+    sqlx::query("DELETE FROM table_campaigns WHERE id::text = ANY($1)")
+        .bind(&campaigns)
+        .execute(pool)
+        .await
+        .expect("remove the campaigns");
+    sqlx::query("DELETE FROM characters WHERE id::text = ANY($1)")
+        .bind(&characters)
+        .execute(pool)
+        .await
+        .expect("remove the characters");
 }
 
 /// Description: Connects to the test database and builds the server's routes.
