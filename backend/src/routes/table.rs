@@ -56,6 +56,7 @@ struct SetNode {
 /// - `title`: a heading for shown text.
 /// - `text`: the text to show.
 /// - `picture_id`: the picture slot to show.
+/// - `investigator_id`: the one investigator whose phone shows it, or nothing for every phone.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Show {
@@ -65,6 +66,7 @@ struct Show {
     #[serde(default)]
     text: String,
     picture_id: Option<Uuid>,
+    investigator_id: Option<Uuid>,
 }
 
 /// Description: The body of a request to change one of an investigator's four numbers.
@@ -232,7 +234,7 @@ async fn keeper_snapshot(
     .ok_or_else(|| AppError::NotFound(format!("campaign {id}")))?;
 
     let investigator_rows = sqlx::query(
-        "SELECT id, name, sheet, hp, sanity, luck, mp, last_change, \
+        "SELECT id, name, sheet, hp, sanity, luck, mp, last_change, shown, shown_seq, \
                 COALESCE(last_seen_at > now() - interval '8 seconds', FALSE) AS online \
          FROM table_investigators WHERE campaign_id = $1 ORDER BY joined_at",
     )
@@ -254,6 +256,8 @@ async fn keeper_snapshot(
             "mpMax": stat_max(&sheet, "mp"),
             "lastChange": row.try_get::<Option<Value>, _>("last_change")?,
             "online": row.try_get::<bool, _>("online")?,
+            "privateShown": row.try_get::<Option<Value>, _>("shown")?,
+            "privateShownSeq": row.try_get::<i64, _>("shown_seq")?,
         }));
     }
 
@@ -497,9 +501,10 @@ async fn set_node(
     Ok(Json(json!({ "currentNodeId": body.node_id })))
 }
 
-/// Description: Changes what every player's phone shows: a text, a picture, or nothing.
+/// Description: Changes what every player's phone shows: a text, a picture, or nothing. With an
+/// investigator id it changes only what that investigator's phone shows.
 /// Inputs: the shared state, the Keeper's key, the campaign id, and what to show.
-/// Outputs: what is now shown.
+/// Outputs: what is now shown, or the reply of `show_to_one` for one phone.
 /// Constraints: only a filled picture slot of the same campaign can be shown.
 async fn show(
     State(state): State<AppState>,
@@ -541,6 +546,9 @@ async fn show(
         }
         _ => return Err(AppError::bad_request("kind must be text, picture or clear")),
     };
+    if let Some(investigator_id) = body.investigator_id {
+        return show_to_one(&state.pool, id, investigator_id, &shown).await;
+    }
 
     let updated = sqlx::query(
         "UPDATE table_campaigns SET shown = $2, shown_seq = shown_seq + 1 WHERE id = $1",
@@ -554,6 +562,46 @@ async fn show(
     }
     add_feed(&state.pool, id, "show", &line).await?;
     Ok(Json(json!({ "shown": shown })))
+}
+
+/// Description: Changes what one investigator's phone shows and nobody else's, and writes the feed
+/// line that names the investigator.
+/// Inputs:
+/// - `pool`: the database pool.
+/// - `campaign_id`: the campaign.
+/// - `investigator_id`: the investigator whose phone it is.
+/// - `item`: the item as every phone would get it, or null to clear the phone's private item.
+/// Outputs: the investigator's id, the private item their phone now holds, and its sequence
+/// number.
+/// Constraints: an investigator of another campaign is not found, and then nothing is written.
+async fn show_to_one(
+    pool: &PgPool,
+    campaign_id: Uuid,
+    investigator_id: Uuid,
+    item: &Value,
+) -> AppResult<Json<Value>> {
+    let item = table::private_item(item);
+    let mut tx = pool.begin().await?;
+    let row = sqlx::query(
+        "UPDATE table_investigators SET shown = $3, shown_seq = shown_seq + 1 \
+         WHERE id = $1 AND campaign_id = $2 RETURNING name, shown_seq",
+    )
+    .bind(investigator_id)
+    .bind(campaign_id)
+    .bind(&item)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("investigator {investigator_id}")))?;
+    let name: String = row.try_get("name")?;
+    let seq: i64 = row.try_get("shown_seq")?;
+    add_feed(&mut *tx, campaign_id, "show", &table::private_show_line(&name, item.as_ref())).await?;
+    tx.commit().await?;
+
+    Ok(Json(json!({
+        "investigatorId": investigator_id,
+        "privateShown": item,
+        "privateShownSeq": seq,
+    })))
 }
 
 /// Description: Puts a picture into a slot, and makes the slot first when it does not exist.
@@ -943,12 +991,15 @@ async fn join(
 /// connected. It carries the player's own sheet, numbers and portrait, the party's names, and
 /// whatever the Keeper is showing. It never carries the story, Keeper notes or other players' sheets.
 /// Inputs: the shared state and the investigator id.
-/// Outputs: the campaign's name, the investigator, the party and what is shown.
+/// Outputs: the campaign's name, the investigator, the party, what every phone shows, and what
+/// this phone alone shows.
+/// Constraints: the private item is read from the investigator's own row only.
 async fn player_snapshot(State(state): State<AppState>, AppPath(id): AppPath<Uuid>) -> AppResult<Json<Value>> {
     let row = sqlx::query(
         "UPDATE table_investigators i SET last_seen_at = now() FROM table_campaigns c \
          WHERE i.id = $1 AND c.id = i.campaign_id \
          RETURNING i.campaign_id, i.name, i.sheet, i.hp, i.sanity, i.luck, i.mp, i.last_change, \
+                   i.shown AS private_shown, i.shown_seq AS private_shown_seq, \
                    c.name AS campaign_name, c.shown, c.shown_seq",
     )
     .bind(id)
@@ -1008,6 +1059,8 @@ async fn player_snapshot(State(state): State<AppState>, AppPath(id): AppPath<Uui
         "party": party,
         "shown": row.try_get::<Option<Value>, _>("shown")?,
         "shownSeq": row.try_get::<i64, _>("shown_seq")?,
+        "privateShown": row.try_get::<Option<Value>, _>("private_shown")?,
+        "privateShownSeq": row.try_get::<i64, _>("private_shown_seq")?,
     })))
 }
 
