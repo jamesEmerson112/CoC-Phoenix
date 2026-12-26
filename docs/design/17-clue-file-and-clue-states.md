@@ -28,7 +28,8 @@ file holds.
 
 ## 2. The names of handouts
 
-Every entry has a title. This answers open question 155 without a new line in the story file.
+Every entry has a title made by the server, so the story file has no new line for it. This answers
+open question 155 in part, with the limit given below.
 
 1. A picture uses its slot's name.
 2. A text uses the title it was sent with.
@@ -37,6 +38,9 @@ Every entry has a title. This answers open question 155 without a new line in th
 
 A title of the third kind is shown in the list only. The text itself opens without it, because it
 arrived without it.
+
+The Keeper's buttons and drops send a text without a title. Two passages sent from one node
+therefore have the same title in the list, and the line of text under it tells them apart.
 
 ## 3. The clue line in a story file
 
@@ -120,7 +124,7 @@ Tried on 2026-12-25 and 2026-12-26:
 - The same with `curl` against a running server and a small story, with two investigators, clue
   states, and a second import that kept them.
 - `node --check` on both scripts. Their drawing functions were also run in Node on the server's
-  real replies, with a stand-in for the page.
+  real replies, with a stand-in for the page. Real taps and clicks were not part of that.
 
 Not tried: either page in a browser, a real phone, and how the five tabs look on a narrow screen.
 
@@ -131,7 +135,8 @@ Not tried: either page in a browser, a real phone, and how the five tabs look on
    choice is to show everything that was sent to everyone.
 2. **A node's title can reach the players.** It becomes the title of a text sent without one. A
    title such as "The Guard Is Lying" would give something away. The other choices are a neutral
-   title, or a way to name a read-aloud passage in the story file.
+   title, or a way to name a read-aloud passage in the story file, which would also tell two
+   passages of one node apart.
 3. **A refilled slot leaves its old entries without a picture.** This also happens when the Keeper
    only replaces a bad copy of the same picture. Sending it again makes a new entry.
 4. **TELL can be pressed again**, and each press makes another entry.
