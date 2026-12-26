@@ -4,6 +4,7 @@
  *
  * Contents:
  * - start: reads the saved investigator and begins polling
+ * - takeLinkCode, joinByLink: a join code that came in the page's address
  * - renderJoin, findCampaign, takeSeat, quickInvestigator, enterRoom, leaveRoom: the join
  *   screen and moving in and out of the room
  * - poll, render, renderTop, renderSheet, renderSkills, renderHistory, renderParty: the room
@@ -41,12 +42,39 @@ start();
  * Outputs: none.
  */
 function start() {
+  const code = takeLinkCode();
   if (state.investigatorId) {
     poll();
+  } else if (code) {
+    joinByLink(code);
   } else {
     renderJoin();
   }
   setInterval(() => { if (state.investigatorId) poll(); }, POLL_MS);
+}
+
+/**
+ * Description: Reads the join code from the page's address, as a scanned QR code opens it, and
+ * removes it from the address bar.
+ * Inputs: none. It reads `?code=`.
+ * Outputs: the code, or an empty string when the address carries none.
+ */
+function takeLinkCode() {
+  const code = (new URLSearchParams(location.search).get('code') || '').trim();
+  if (code) history.replaceState(null, '', location.pathname);
+  return code;
+}
+
+/**
+ * Description: Draws the join screen with a code already filled in, and looks the campaign up.
+ * Inputs:
+ * - code: the join code from the page's address.
+ * Outputs: none.
+ */
+function joinByLink(code) {
+  state.join.code = code;
+  renderJoin();
+  findCampaign();
 }
 
 /**

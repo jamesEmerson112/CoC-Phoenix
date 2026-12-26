@@ -8,6 +8,7 @@
 
 use crate::error::{AppError, AppResult};
 use crate::extract::{AppJson, AppPath};
+use crate::join_qr;
 use crate::scenario::{self, Graph, PropKind};
 use crate::table::{self, Difficulty, Level, SlotState};
 use crate::AppState;
@@ -144,6 +145,7 @@ pub fn router() -> Router<AppState> {
         .route("/campaigns/:id", get(keeper_snapshot))
         .route("/campaigns/:id/story", get(get_story).put(put_story))
         .route("/campaigns/:id/gaps", get(gaps))
+        .route("/campaigns/:id/join-qr", get(get_join_qr))
         .route("/campaigns/:id/node", post(set_node))
         .route("/campaigns/:id/show", post(show))
         .route(
@@ -867,6 +869,42 @@ async fn gaps(
 
     let report = table::gaps_report(graph.as_ref(), &pictures, &sounds);
     Ok(([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], report).into_response())
+}
+
+/// Description: Draws the QR code that a phone's camera reads to join a campaign. The code
+/// holds the address the Keeper's menu bar shows, with the join code added.
+/// Inputs: the shared state, the Keeper's key and `Host` header, and the campaign id.
+/// Outputs: the code as an SVG picture.
+async fn get_join_qr(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AppPath(id): AppPath<Uuid>,
+) -> AppResult<Response> {
+    require_keeper(&state, &headers)?;
+    let code: String = sqlx::query("SELECT join_code FROM table_campaigns WHERE id = $1")
+        .bind(id)
+        .fetch_optional(&state.pool)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("campaign {id}")))?
+        .try_get("join_code")?;
+
+    let host = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("localhost");
+    let lan = if state.open_to_network { lan_address() } else { None };
+    let address = join_qr::join_address(lan.as_deref(), host, &code);
+    let picture = join_qr::join_qr_svg(&address)
+        .map_err(|_| AppError::bad_request("the join address is too long for a QR code"))?;
+
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/svg+xml"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        picture,
+    )
+        .into_response())
 }
 
 /// Description: Seats a finalized character at a campaign's table. The frozen sheet is copied,
