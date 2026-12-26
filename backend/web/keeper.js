@@ -29,6 +29,7 @@
  * - readFolded: the windows the Keeper folded
  * - openEditor, importStory, labelEditor: the story file editor
  * - openGaps: the list of what the campaign is still missing
+ * - openJoinQr: the QR code that phones read to join
  */
 
 /**
@@ -70,6 +71,10 @@ const SURE_ACTS = ['delnote', 'clearpic', 'example', 'closeeditor'];
 
 /** Description: The action that pressing Enter runs in each field, by the field's id. */
 const ENTER_ACTS = { 'key': 'key', 'new-name': 'create', 'cue-name': 'addcue', 'pic-name': 'addpic', 'note-title': 'addnote', 'note-url': 'addnote' };
+
+/** Description: What the Keeper reads when no phone can reach the server. */
+const PHONES_CLOSED = 'The server is listening on this computer only, so no phone can reach it. '
+  + 'Stop it and start it with bash tools/run-table.sh to let phones on the local network in.';
 
 /** Description: How long a message stays in the taskbar, in milliseconds. */
 const MESSAGE_MS = 10000;
@@ -372,7 +377,7 @@ function renderBars() {
     : `<span class="phones" title="${esc(closed)}">PHONES CANNOT CONNECT · THIS COMPUTER ONLY</span>`;
   const menubar = `<span>◆ PHOENIX</span><span class="on" title="${esc(snap.campaign.name)}">${esc(snap.campaign.name.toUpperCase())}</span>`
     + `<span>JOIN CODE <b class="on">${esc(snap.campaign.joinCode)}</b></span>${phones}`
-    + '<span class="r"></span><button data-act="gaps">WHAT IS MISSING</button><button data-act="editor">STORY FILE</button><button data-act="lobby">CAMPAIGNS</button>';
+    + '<span class="r"></span><button data-act="joinqr">JOIN QR</button><button data-act="gaps">WHAT IS MISSING</button><button data-act="editor">STORY FILE</button><button data-act="lobby">CAMPAIGNS</button>';
   setHtml('menubar', menubar);
 
   const nodes = snap.story ? snap.story.nodes.length : 0;
@@ -1259,6 +1264,8 @@ async function act(name, data, target) {
       return await openEditor();
     } else if (name === 'gaps') {
       return await openGaps();
+    } else if (name === 'joinqr') {
+      return await openJoinQr();
     } else if (name === 'import') {
       return await importStory();
     } else if (name === 'example') {
@@ -1884,6 +1891,34 @@ async function openGaps() {
   const report = await api('GET', `/table/campaigns/${state.campaignId}/gaps`, undefined, undefined, true);
   overlay.innerHTML = '<div class="dim middle"><div class="panel wide"><div class="tb"><i></i><span>WHAT IS MISSING</span></div><div class="wb">'
     + `<div class="pre scroll" style="max-height:66vh">${esc(report)}</div>`
+    + '<div class="row" style="margin-top:8px"><span class="grow"></span><button class="quiet" data-act="closeeditor">CLOSE</button></div>'
+    + '</div></div></div>';
+}
+
+/**
+ * Description: Opens the panel with the QR code that a phone's camera reads to join, and the
+ * address and join code as text under it.
+ * Inputs: none.
+ * Outputs: none.
+ * Constraints: when the server listens on this computer only, the panel says so and no code is
+ * fetched. The picture is fetched by script, because an image element cannot send the Keeper's
+ * key.
+ */
+async function openJoinQr() {
+  const snap = state.snap;
+  if (!state.campaignId || !snap) return;
+  let inner = `<div>${esc(PHONES_CLOSED)}</div>`;
+  if (snap.phonesCanConnect) {
+    const picture = await api('GET', `/table/campaigns/${state.campaignId}/join-qr`, undefined, undefined, true);
+    const host = snap.lanAddress || location.hostname;
+    const address = `http://${host}${location.port ? ':' + location.port : ''}/play`;
+    inner = `<img alt="QR code for joining" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(picture)}" style="display:block;width:100%;max-width:60vh;margin:0 auto">`
+      + `<div style="margin-top:9px;text-align:center">${esc(address)}</div>`
+      + `<div style="text-align:center">JOIN CODE <b class="inv">${esc(snap.campaign.joinCode)}</b></div>`
+      + '<div class="sub" style="margin-top:6px;text-align:center">Point a phone\'s camera at this code to join.</div>';
+  }
+  overlay.innerHTML = '<div class="dim middle"><div class="panel wide"><div class="tb"><i></i><span>JOIN BY QR</span></div><div class="wb">'
+    + inner
     + '<div class="row" style="margin-top:8px"><span class="grow"></span><button class="quiet" data-act="closeeditor">CLOSE</button></div>'
     + '</div></div></div>';
 }

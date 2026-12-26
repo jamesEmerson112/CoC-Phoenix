@@ -20,6 +20,7 @@ pub mod derived;
 pub mod dice;
 pub mod error;
 pub mod extract;
+pub mod join_qr;
 pub mod model;
 pub mod projection;
 pub mod routes;
