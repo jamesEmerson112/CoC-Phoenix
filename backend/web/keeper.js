@@ -384,6 +384,7 @@ function renderBars() {
   setHtml('taskbar', `<span class="on">TABLE</span><span>${nodes} NODES</span><span>PICTURES ${filled}/${snap.pictures.length}</span>`
     + `<span>SOUNDS ${linked}/${snap.sounds.length}</span><span>PLAYERS ${online}/${snap.investigators.length} CONNECTED</span>`
     + (moved ? '<button data-act="resetlayout" title="Put every window back where it began">RESET THE WINDOWS</button>' : '')
+    + dueBadge()
     + (state.message ? `<span class="on" title="${esc(state.message)}">${esc(state.message)}</span>` : ''));
 }
 
@@ -896,7 +897,7 @@ function renderNode() {
   });
   if (node.exits.length) html += '<div class="sec">WHAT THE INVESTIGATORS CAN DO</div>';
   for (const exit of node.exits) {
-    html += `<button class="exit" data-act="go" data-node="${esc(exit.target)}">${esc(exit.label)}<small>leads to ${esc(title(exit.target))}${exit.remark ? ' · ' + esc(exit.remark) : ''}</small></button>`;
+    html += `<button class="exit" data-act="go" data-node="${esc(exit.target)}"${exitData(node, exit)}>${esc(exit.label)}<small>leads to ${esc(title(exit.target))}${exitCost(exit)}${exit.remark ? ' · ' + esc(exit.remark) : ''}</small></button>`;
   }
   if (node.keeperNotes) html += `<div class="sec">KEEPER NOTES</div>${notesHtml(node.keeperNotes)}`;
   for (const check of node.sanityChecks) {
@@ -1164,7 +1165,7 @@ async function act(name, data, target) {
       }
       openCampaign(campaign.id);
     } else if (name === 'go') {
-      if (data.node !== state.snap.campaign.currentNodeId) await api('POST', `${base}/node`, { nodeId: data.node });
+      if (data.node !== state.snap.campaign.currentNodeId || data.exit || data.event) await api('POST', `${base}/node`, { nodeId: data.node, via: moveVia(data) });
       state.mapStage = null;
       const column = document.getElementById('w-node') && document.getElementById('w-node').parentElement;
       if (column) column.scrollTop = 0;
@@ -1835,7 +1836,8 @@ async function openEditor() {
     + '<div class="sub">One file is one story. <b class="inv">## Heading</b> starts a node. <b class="inv">&gt; text</b> is read aloud. '
     + '<b class="inv">- [label](#node-id)</b> is an action that leads to a node. <b class="inv">- Roll **Skill** (hard)</b> with indented <b class="inv">- pass:</b> and <b class="inv">- fail:</b> lines is a roll. '
     + '<b class="inv">- Sanity 1/1D4</b> is a Sanity check. <b class="inv">- Character **Name**</b>, <b class="inv">- Location **Name**</b> and <b class="inv">- Item **Name**</b> make picture slots. '
-    + '<b class="inv">- Music **Name**</b> and <b class="inv">- Sound **Name**</b> make sound slots, and may end with a link.</div>'
+    + '<b class="inv">- Music **Name**</b> and <b class="inv">- Sound **Name**</b> make sound slots, and may end with a link. '
+    + '<b class="inv">- At **18:00** [label](#node-id)</b> is an event the game clock brings, and <b class="inv">(30 min)</b> after an action is the game time it takes.</div>'
     + '<textarea id="source" rows="22" spellcheck="false" style="margin-top:8px"></textarea><div id="editor-msg"></div>'
     + '<div class="row" style="margin-top:8px"><button class="primary" data-act="import">IMPORT</button><button id="editor-example" data-act="example">LOAD THE EXAMPLE</button><span class="grow"></span><button id="editor-close" class="quiet" data-act="closeeditor">CLOSE</button></div>'
     + '</div></div></div>';

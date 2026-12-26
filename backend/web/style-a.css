@@ -247,3 +247,10 @@ body.desk { min-height: 100vh; background: repeating-conic-gradient(var(--paper)
 .clockset button { padding: 3px 9px; font-size: 12px; }
 .when { display: flex; justify-content: space-between; align-items: baseline; padding: 2px 8px; border: 1px solid var(--paper); border-top: 0; font-size: 12px; letter-spacing: .06em; }
 .when b { font-size: 17px; line-height: 1.2; }
+.timed { border-bottom: 1px dotted var(--paper); padding: 5px 0; }
+.timed > b { display: block; }
+.timed .row button { font-size: 11px; padding: 3px 7px; }
+.timed.done { opacity: .55; }
+.timed.due { background: var(--paper); color: var(--ink); border: 0; padding: 6px 8px; margin-bottom: 6px; }
+.timed.due .row + b { font-size: 16px; }
+.timed.due button { color: var(--paper); margin-top: 5px; }

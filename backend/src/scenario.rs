@@ -7,9 +7,11 @@
 //! - `Graph`, `Node`, `Exit`, `Roll`, `RollResult`, `SanityCheck`: the compiled story
 //! - `Stage`, `Sense`, `SenseLine`, `SENSES`: a part of the story and what it is like to the
 //!   five senses
+//! - `TimedEvent`: a node the table should go to when the game clock reaches a time
 //! - `Prop`, `PropKind`: a character, location, item, music or sound named by the story
 //! - `Diagnostic`, `Severity`: one error or warning with its line number
 
+use crate::clock::{parse_span, parse_when, time_text};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -46,6 +48,7 @@ const SENSE_WORDS: [(&str, Sense); 8] = [
 /// - `stages`: every stage in file order. A story may have none.
 /// - `nodes`: every node in file order.
 /// - `props`: props named before the first node, which belong to the whole story.
+/// - `timed_events`: the events that wait for a time on the game clock, in file order.
 /// - `diagnostics`: errors and warnings in line order.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +59,7 @@ pub struct Graph {
     pub stages: Vec<Stage>,
     pub nodes: Vec<Node>,
     pub props: Vec<Prop>,
+    pub timed_events: Vec<TimedEvent>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -143,11 +147,38 @@ pub struct SenseLine {
 /// Fields:
 /// - `label`: the link text.
 /// - `target`: the id of the node it leads to.
-/// - `remark`: the Keeper's text after the link, or an empty string.
+/// - `remark`: the Keeper's text after the link and its time cost, or an empty string.
+/// - `cost_minutes`: the game time the action takes, or `None` when the line names none.
 /// - `line`: the line number.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Exit {
+    pub label: String,
+    pub target: String,
+    pub remark: String,
+    pub cost_minutes: Option<u32>,
+    pub line: usize,
+}
+
+/// Description: Something that happens when the game clock reaches a time, wherever the table is
+/// in the story.
+/// Fields:
+/// - `key`: an id made from the day, the time and the target. It stays the same when the story
+///   is imported again, so the server can remember which events are done.
+/// - `day`: the day number, which is 1 when the line names none.
+/// - `minute`: the minutes since midnight.
+/// - `time`: the same time as text, such as `18:00`.
+/// - `label`: the link text.
+/// - `target`: the id of the node the event leads to.
+/// - `remark`: the Keeper's text after the link, or an empty string.
+/// - `line`: the line number.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TimedEvent {
+    pub key: String,
+    pub day: u32,
+    pub minute: u32,
+    pub time: String,
     pub label: String,
     pub target: String,
     pub remark: String,
@@ -546,6 +577,9 @@ impl Parser {
 
         if !self.in_node {
             if is_item && self.graph.nodes.is_empty() {
+                if self.read_timed(&line[2..], number) {
+                    return;
+                }
                 if let Some(kind) = prop_kind(&line[2..]) {
                     if let Some(prop) = self.read_prop(kind, &line[2..], number) {
                         self.graph.props.push(prop);
@@ -715,6 +749,9 @@ impl Parser {
             return;
         }
         let body = &line[2..];
+        if self.read_timed(body, number) {
+            return;
+        }
         if let Some((sense, text)) = sense_line(body) {
             if !text.is_empty() {
                 let sensed = SenseLine { sense, text: text.to_string(), line: number };
@@ -788,16 +825,22 @@ impl Parser {
             return;
         }
 
+        if self.read_timed(body, number) {
+            return;
+        }
+
         let links = node_links(body);
         if links.len() >= 2 {
             self.error(number, "Two node links in one list item. An exit leads to one place.");
             return;
         }
         if let Some(link) = links.first() {
+            let (cost_minutes, remark) = time_cost(body[link.end..].trim());
             let exit = Exit {
                 label: link.label.clone(),
                 target: link.target.clone(),
-                remark: body[link.end..].trim().to_string(),
+                remark: remark.to_string(),
+                cost_minutes,
                 line: number,
             };
             self.links.push((link.target.clone(), number));
@@ -806,6 +849,58 @@ impl Parser {
         }
 
         self.add_note(line, number);
+    }
+
+    /// Description: Reads a timed event line, which is the word At, a bold time and one link to a
+    /// node. The event counts from anywhere in the story, wherever the line is written.
+    /// Inputs:
+    /// - `body`: the item's text after the list marker.
+    /// - `number`: the line number.
+    /// Outputs: true when the line is a timed event. A line that starts the same way but has no
+    /// readable time or no link is left to the other rules, with a warning when it looks like a
+    /// timed event that was mistyped.
+    fn read_timed(&mut self, body: &str, number: usize) -> bool {
+        if !starts_with_word(body, "at") || !body[2..].trim_start().starts_with("**") {
+            return false;
+        }
+        let Some((text, _)) = bold(body) else {
+            return false;
+        };
+        let links = node_links(body);
+        let Some((day, minute)) = parse_when(&text) else {
+            if links.len() == 1 && looks_like_time(&text) {
+                self.warning(
+                    number,
+                    "This time was not read, so the line is not a timed event. Write it like: At **18:00** or At **day 2, 18:00**",
+                );
+            }
+            return false;
+        };
+        if links.is_empty() {
+            self.warning(number, "This line has a time but no link to a node, so it is not a timed event.");
+        }
+        let [link] = links.as_slice() else {
+            return false;
+        };
+
+        let time = time_text(i64::from(minute));
+        let key = format!("{day}/{time}/{}", link.target);
+        self.links.push((link.target.clone(), number));
+        if self.graph.timed_events.iter().any(|event| event.key == key) {
+            self.warning(number, "The same timed event is written twice. The first one is used.");
+            return true;
+        }
+        self.graph.timed_events.push(TimedEvent {
+            key,
+            day,
+            minute,
+            time,
+            label: link.label.clone(),
+            target: link.target.clone(),
+            remark: body[link.end..].trim().to_string(),
+            line: number,
+        });
+        true
     }
 
     /// Description: Reads a roll line and opens it for result lines.
@@ -1093,6 +1188,34 @@ fn node_links(text: &str) -> Vec<NodeLink> {
     found
 }
 
+/// Description: Takes the time cost from the start of the text after an action's link.
+/// Inputs:
+/// - `after`: the trimmed text after the link.
+/// Outputs: the cost in minutes and the rest of the text. The cost is `None`, and the text is
+/// whole, when it does not start with a length of time in round brackets.
+fn time_cost(after: &str) -> (Option<u32>, &str) {
+    let inside = after.strip_prefix('(').and_then(|rest| rest.split_once(')'));
+    match inside.and_then(|(span, rest)| Some((parse_span(span)?, rest))) {
+        Some((minutes, rest)) => (Some(minutes), rest.trim()),
+        None => (None, after),
+    }
+}
+
+/// Description: Tells whether bold text was probably meant as a time.
+/// Inputs:
+/// - `text`: bold text that `parse_when` did not read.
+/// Outputs: true for text such as `25:00`, `6pm` or `day two, 18:00`.
+fn looks_like_time(text: &str) -> bool {
+    let text = text.to_lowercase();
+    let has_colon = text
+        .as_bytes()
+        .windows(3)
+        .any(|w| w[0].is_ascii_digit() && w[1] == b':' && w[2].is_ascii_digit());
+    let half_day = text.starts_with(|c: char| c.is_ascii_digit())
+        && ["am", "pm", "a.m.", "p.m."].iter().any(|end| text.ends_with(end));
+    has_colon || half_day
+}
+
 /// Description: Finds the first bold span in a piece of text.
 /// Inputs:
 /// - `text`: the text to search.
@@ -1239,14 +1362,15 @@ fn edges_of(graph: &Graph) -> BTreeMap<String, Vec<String>> {
     edges
 }
 
-/// Description: Finds every node that can be reached from the first node.
+/// Description: Finds every node that can be reached from the first node or from a timed event.
 /// Inputs:
 /// - `graph`: the graph after every line has been read.
 /// - `edges`: where each node leads.
-/// Outputs: the ids of the reachable nodes, including the first node.
+/// Outputs: the ids of the reachable nodes, including the first node and every timed event's node.
 fn reachable(graph: &Graph, edges: &BTreeMap<String, Vec<String>>) -> BTreeSet<String> {
     let mut reached = BTreeSet::new();
     let mut stack: Vec<String> = graph.nodes.first().map(|n| n.id.clone()).into_iter().collect();
+    stack.extend(graph.timed_events.iter().map(|event| event.target.clone()));
 
     while let Some(current) = stack.pop() {
         let Some(out) = edges.get(&current) else {
@@ -1572,6 +1696,80 @@ Cold and wide. The looms have not run for a year.
         let graph = compile(source);
         assert!(!graph.has_errors());
         assert_eq!(graph.diagnostics.len(), 2);
+    }
+
+    #[test]
+    fn a_timed_event_is_read_from_the_story_a_stage_and_a_node() {
+        let source = "# T\n\n- At **18:00** [The tide comes in](#c) From anywhere.\n\n## A\n\n\
+                      - at **Day 2, 6:30** [The boat returns](#b)\n\n# Stage 1\n\n\
+                      - At **23:15** [The lamp goes out](#c)\n\n## B\n\n## C\n";
+        let graph = compile(source);
+        assert_eq!(graph.diagnostics, Vec::new());
+        let found: Vec<(&str, u32, u32, &str)> = graph
+            .timed_events
+            .iter()
+            .map(|e| (e.key.as_str(), e.day, e.minute, e.label.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("1/18:00/c", 1, 1080, "The tide comes in"),
+                ("2/06:30/b", 2, 390, "The boat returns"),
+                ("1/23:15/c", 1, 1395, "The lamp goes out"),
+            ]
+        );
+        assert_eq!(graph.timed_events[0].remark, "From anywhere.");
+        assert!(graph.nodes[0].exits.is_empty());
+        assert!(graph.nodes[0].is_ending);
+    }
+
+    #[test]
+    fn what_a_timed_node_leads_to_can_be_reached_too() {
+        let graph = compile("# T\n\n- At **18:00** [Flood](#b)\n\n## A\n\n## B\n\n- [On](#c)\n\n## C\n\n## D\n");
+        let messages: Vec<&str> = graph.diagnostics.iter().map(|d| d.message.as_str()).collect();
+        assert_eq!(messages, ["The node d cannot be reached from the start."]);
+    }
+
+    #[test]
+    fn a_timed_event_to_a_missing_node_is_an_error() {
+        let graph = compile("# T\n\n- At **18:00** [Flood](#nowhere)\n\n## A\n");
+        assert_eq!(errors(&graph).len(), 1);
+        assert_eq!(graph.diagnostics[0].line, 3);
+    }
+
+    #[test]
+    fn lines_that_only_resemble_a_timed_event_keep_their_old_meaning() {
+        let source = "# T\n\n## A\n\n- At night the guard sleeps.\n- At **the gate** [knock](#b)\n\
+                      - At last [leave](#b)\n- At **6pm** [wait](#b)\n- At **18:00** the tide turns.\n\n## B\n";
+        let graph = compile(source);
+        assert!(!graph.has_errors());
+        assert_eq!(graph.timed_events, Vec::new());
+        assert_eq!(graph.nodes[0].exits.len(), 3);
+        assert_eq!(graph.nodes[0].keeper_notes, "- At night the guard sleeps.\n- At **18:00** the tide turns.");
+        let lines: Vec<usize> = graph.diagnostics.iter().map(|d| d.line).collect();
+        assert_eq!(lines, [8, 9]);
+    }
+
+    #[test]
+    fn the_same_timed_event_twice_is_kept_once() {
+        let line = "- At **18:00** [Flood](#a)\n";
+        let graph = compile(&format!("# T\n\n{line}{line}\n## A\n"));
+        assert_eq!(graph.timed_events.len(), 1);
+        assert_eq!(graph.diagnostics.len(), 1);
+    }
+
+    #[test]
+    fn an_action_can_cost_time() {
+        let source = "# T\n\n## A\n\n- [Climb](#b) (30 min) It is steep.\n- [Walk](#b) (1 h 30 min)\n\
+                      - [Run](#b) (only if chased)\n- [Wait](#b)\n\n## B\n";
+        let graph = compile(source);
+        assert_eq!(graph.diagnostics, Vec::new());
+        let found: Vec<(Option<u32>, &str)> = graph.nodes[0]
+            .exits
+            .iter()
+            .map(|e| (e.cost_minutes, e.remark.as_str()))
+            .collect();
+        assert_eq!(found, [(Some(30), "It is steep."), (Some(90), ""), (None, "(only if chased)"), (None, "")]);
     }
 
     #[test]

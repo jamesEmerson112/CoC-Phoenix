@@ -44,10 +44,13 @@ struct NewCampaign {
 /// Description: The body of a request to move the table to a node.
 /// Fields:
 /// - `node_id`: the id of the node the table is now in.
+/// - `via`: the action or the timed event that leads there, when it touches the game clock.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SetNode {
     node_id: String,
+    #[serde(default)]
+    via: super::clock::Via,
 }
 
 /// Description: The body of a request to change what the players' phones show.
@@ -489,6 +492,7 @@ async fn set_node(
         return Err(AppError::bad_request("the story has no node with that id"));
     };
 
+    super::clock::before_move(&state.pool, id, &body.node_id, &body.via).await?;
     sqlx::query("UPDATE table_campaigns SET current_node_id = $2 WHERE id = $1")
         .bind(id)
         .bind(&body.node_id)

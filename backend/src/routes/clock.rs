@@ -1,10 +1,12 @@
-//! The game clock's endpoints: moving a campaign's clock, and what the two screens show of it.
+//! The game clock's endpoints: moving a campaign's clock, the story's timed events, and what the
+//! two screens show of them.
 //! Every route here needs the Keeper's key.
 //!
 //! APIs:
 //! - `router`: every clock route under `/table`
 //! - `keeper_clock`: the clock as the Keeper's screen receives it
 //! - `phone_clock`: the clock as a phone receives it
+//! - `Via`, `before_move`: the time cost or the timed event behind a move to another node
 
 use super::table::{add_feed, not_found_on_missing_campaign, require_keeper};
 use crate::clock::{self, game_time, span_text, time_text};
@@ -18,6 +20,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::{PgConnection, PgPool, Row};
+use std::collections::BTreeMap;
 use uuid::Uuid;
 
 /// Description: The most minutes one request can move the clock. It is one week.
@@ -51,6 +54,29 @@ struct SettingsBody {
     on_phones: Option<bool>,
 }
 
+/// Description: The body of a request about one timed event.
+/// Fields:
+/// - `key`: the event's key, from the compiled story.
+/// - `action`: `dismiss`, or `restore` to list a done event again.
+#[derive(Debug, Deserialize)]
+struct EventBody {
+    key: String,
+    action: String,
+}
+
+/// Description: What led the table to a node, for the moves that touch the game clock. A move
+/// that names neither an action nor an event leaves the clock alone.
+/// Fields:
+/// - `from`: the id of the node whose action was taken.
+/// - `exit`: the action's position among that node's actions, counted from 0.
+/// - `event`: the key of the timed event the table goes to.
+#[derive(Debug, Default, Deserialize)]
+pub struct Via {
+    from: Option<String>,
+    exit: Option<usize>,
+    event: Option<String>,
+}
+
 /// Description: One campaign's clock row.
 /// Fields:
 /// - `world_seconds`: the seconds since midnight at the start of day 1.
@@ -68,9 +94,10 @@ pub fn router() -> Router<AppState> {
         .route("/campaigns/:id/clock", put(set_clock))
         .route("/campaigns/:id/clock/advance", post(advance))
         .route("/campaigns/:id/clock/settings", put(put_settings))
+        .route("/campaigns/:id/clock/events", post(change_event))
 }
 
-/// Description: Gives the Keeper's screen the campaign's clock and its settings.
+/// Description: Gives the Keeper's screen the campaign's clock, its settings and its events.
 /// Inputs:
 /// - `pool`: the database pool.
 /// - `campaign_id`: the campaign.
@@ -80,6 +107,7 @@ pub async fn keeper_clock(pool: &PgPool, campaign_id: Uuid) -> AppResult<Value> 
     let row = load_clock(&mut conn, campaign_id, false).await?;
     let mut reply = when_json(row.world_seconds);
     reply["onPhones"] = json!(row.on_phones);
+    reply["events"] = Value::Array(events_json(&mut conn, campaign_id, row.world_seconds).await?);
     Ok(reply)
 }
 
@@ -92,6 +120,70 @@ pub async fn phone_clock(pool: &PgPool, campaign_id: Uuid) -> AppResult<Value> {
     let mut conn = pool.acquire().await?;
     let row = load_clock(&mut conn, campaign_id, false).await?;
     Ok(if row.on_phones { when_json(row.world_seconds) } else { Value::Null })
+}
+
+/// Description: Does what a move to another node means for the game clock. An action with a time
+/// cost moves the clock by it, and a timed event is marked as done.
+/// Inputs:
+/// - `pool`: the database pool.
+/// - `campaign_id`: the campaign.
+/// - `node_id`: the node the table moves to.
+/// - `via`: the action or the event that leads there.
+/// Outputs: nothing on success. An action or an event that does not lead to the node is refused.
+/// Constraints: it stores the new current node in the same transaction, and an action costs time
+/// only while the table is still at the action's own node. A second click that was sent before
+/// the screen was redrawn therefore costs nothing.
+pub async fn before_move(pool: &PgPool, campaign_id: Uuid, node_id: &str, via: &Via) -> AppResult<()> {
+    if via.exit.is_none() && via.event.is_none() {
+        return Ok(());
+    }
+    let mut tx = pool.begin().await?;
+    let clock_row = load_clock(&mut tx, campaign_id, true).await?;
+    let row = sqlx::query("SELECT current_node_id, story_graph FROM table_campaigns WHERE id = $1 FOR UPDATE")
+        .bind(campaign_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    let current: Option<String> = row.try_get("current_node_id")?;
+    let graph: Value = row.try_get::<Option<Value>, _>("story_graph")?.unwrap_or(Value::Null);
+
+    if let Some(position) = via.exit {
+        let from = via.from.as_deref().unwrap_or("");
+        let exit = list(&graph, "nodes")
+            .iter()
+            .find(|node| node["id"] == from)
+            .and_then(|node| list(node, "exits").get(position))
+            .filter(|exit| exit["target"] == node_id)
+            .ok_or_else(|| AppError::bad_request("that node has no such action"))?;
+        let cost = exit["costMinutes"].as_i64().unwrap_or(0);
+        if cost > 0 && current.as_deref() == Some(from) {
+            let seconds = clock_row.world_seconds + cost * clock::MINUTE_SECONDS;
+            store_time(&mut tx, campaign_id, seconds).await?;
+            let line = format!(
+                "\"{}\" took {}. The clock moved to {}.",
+                exit["label"].as_str().unwrap_or(""),
+                span_text(cost),
+                when_text(seconds)
+            );
+            add_feed(&mut *tx, campaign_id, "clock", &line).await?;
+        }
+    }
+    if let Some(key) = &via.event {
+        let event = find_event(&graph, key)?;
+        if event["target"] != node_id {
+            return Err(AppError::bad_request("that event leads to another node"));
+        }
+        mark_event(&mut tx, campaign_id, key, "gone").await?;
+        let line = format!("The timed event came: {}.", event_text(event));
+        add_feed(&mut *tx, campaign_id, "clock", &line).await?;
+    }
+
+    sqlx::query("UPDATE table_campaigns SET current_node_id = $2 WHERE id = $1")
+        .bind(campaign_id)
+        .bind(node_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Description: Moves the clock forward.
@@ -160,6 +252,143 @@ async fn put_settings(
         .await?;
     tx.commit().await?;
     Ok(Json(keeper_clock(&state.pool, id).await?))
+}
+
+/// Description: Dismisses a timed event, or lists a done event again.
+/// Inputs: the shared state, the Keeper's key, the campaign id, and the event's key and action.
+/// Outputs: the clock as the Keeper's screen receives it.
+async fn change_event(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AppPath(id): AppPath<Uuid>,
+    AppJson(body): AppJson<EventBody>,
+) -> AppResult<Json<Value>> {
+    require_keeper(&state, &headers)?;
+    let mut tx = state.pool.begin().await?;
+    load_clock(&mut tx, id, true).await?;
+    let graph: Option<Value> = sqlx::query("SELECT story_graph FROM table_campaigns WHERE id = $1")
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?
+        .try_get("story_graph")?;
+    let graph = graph.unwrap_or(Value::Null);
+    let event = find_event(&graph, &body.key)?;
+    let line = match body.action.as_str() {
+        "dismiss" => {
+            mark_event(&mut tx, id, &body.key, "dismissed").await?;
+            format!("The timed event was dismissed: {}.", event_text(event))
+        }
+        "restore" => {
+            sqlx::query("DELETE FROM table_timed_events_done WHERE campaign_id = $1 AND event_key = $2")
+                .bind(id)
+                .bind(&body.key)
+                .execute(&mut *tx)
+                .await?;
+            format!("The timed event is waiting again: {}.", event_text(event))
+        }
+        _ => return Err(AppError::bad_request("action must be dismiss or restore")),
+    };
+    add_feed(&mut *tx, id, "clock", &line).await?;
+    tx.commit().await?;
+    Ok(Json(keeper_clock(&state.pool, id).await?))
+}
+
+/// Description: Lists the story's timed events for the Keeper's screen, soonest first.
+/// Inputs:
+/// - `conn`: a database connection.
+/// - `campaign_id`: the campaign.
+/// - `now`: the clock's seconds.
+/// Outputs: the events. Each has a state, which is `due`, `coming`, `gone` or `dismissed`, and
+/// the minutes until it, which are negative once its time has passed.
+async fn events_json(conn: &mut PgConnection, campaign_id: Uuid, now: i64) -> AppResult<Vec<Value>> {
+    let events: Option<Value> =
+        sqlx::query("SELECT story_graph->'timedEvents' AS events FROM table_campaigns WHERE id = $1")
+            .bind(campaign_id)
+            .fetch_one(&mut *conn)
+            .await?
+            .try_get("events")?;
+    let Some(Value::Array(mut events)) = events else {
+        return Ok(Vec::new());
+    };
+    let mut done: BTreeMap<String, String> = BTreeMap::new();
+    let rows = sqlx::query("SELECT event_key, how FROM table_timed_events_done WHERE campaign_id = $1")
+        .bind(campaign_id)
+        .fetch_all(&mut *conn)
+        .await?;
+    for row in rows {
+        done.insert(row.try_get("event_key")?, row.try_get("how")?);
+    }
+
+    let at = |event: &Value| {
+        clock::world_seconds(event["day"].as_i64().unwrap_or(1), event["minute"].as_i64().unwrap_or(0))
+    };
+    events.sort_by_key(at);
+    for event in &mut events {
+        let left = at(event) - now;
+        let state = match event["key"].as_str().and_then(|key| done.get(key)) {
+            Some(how) => how.as_str(),
+            None if left <= 0 => "due",
+            None => "coming",
+        };
+        event["state"] = json!(state);
+        event["inMinutes"] = json!(left.div_euclid(clock::MINUTE_SECONDS));
+    }
+    Ok(events)
+}
+
+/// Description: Remembers that a timed event is done.
+/// Inputs:
+/// - `conn`: an open transaction.
+/// - `campaign_id`: the campaign.
+/// - `key`: the event's key.
+/// - `how`: `gone` when the table went to its node, or `dismissed`.
+/// Outputs: nothing on success.
+async fn mark_event(conn: &mut PgConnection, campaign_id: Uuid, key: &str, how: &str) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO table_timed_events_done (campaign_id, event_key, how) VALUES ($1, $2, $3) \
+         ON CONFLICT (campaign_id, event_key) DO UPDATE SET how = EXCLUDED.how, done_at = now()",
+    )
+    .bind(campaign_id)
+    .bind(key)
+    .bind(how)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Description: Finds a timed event in a compiled story.
+/// Inputs:
+/// - `graph`: the story graph as stored.
+/// - `key`: the event's key.
+/// Outputs: the event, or an error when the story has none with that key.
+fn find_event<'a>(graph: &'a Value, key: &str) -> AppResult<&'a Value> {
+    list(graph, "timedEvents")
+        .iter()
+        .find(|event| event["key"] == key)
+        .ok_or_else(|| AppError::bad_request("the story has no timed event with that key"))
+}
+
+/// Description: Names a timed event for the feed.
+/// Inputs:
+/// - `event`: the event as stored in the story graph.
+/// Outputs: text such as `The causeway floods (18:00 on day 1)`.
+fn event_text(event: &Value) -> String {
+    format!(
+        "{} ({} on day {})",
+        event["label"].as_str().unwrap_or(""),
+        event["time"].as_str().unwrap_or(""),
+        event["day"]
+    )
+}
+
+/// Description: Reads a list out of a stored story graph.
+/// Inputs:
+/// - `value`: the graph, or a part of it.
+/// - `field`: the list's name.
+/// Outputs: the list's items. It is empty when the graph has no such list, as in a graph stored
+/// by a server that did not know the field.
+fn list<'a>(value: &'a Value, field: &str) -> &'a [Value] {
+    value[field].as_array().map(Vec::as_slice).unwrap_or(&[])
 }
 
 /// Description: Reads a campaign's clock row, and makes it with the defaults when there is none.
