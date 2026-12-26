@@ -370,9 +370,11 @@ function renderBars() {
   const snap = state.snap;
   const host = snap.lanAddress || location.hostname;
   const address = `http://${host}${location.port ? ':' + location.port : ''}/play`;
+  const closed = 'The server is listening on this computer only, so no phone can reach it. '
+    + 'Stop it and start it with bash tools/run-table.sh to let phones on the local network in.';
   const phones = snap.phonesCanConnect
     ? `<span class="phones" title="${esc(address)}">PHONES OPEN ${esc(address)}</span>`
-    : `<span class="phones" title="${esc(PHONES_CLOSED)}">PHONES CANNOT CONNECT · THIS COMPUTER ONLY</span>`;
+    : `<span class="phones" title="${esc(closed)}">PHONES CANNOT CONNECT · THIS COMPUTER ONLY</span>`;
   const menubar = `<span>◆ PHOENIX</span><span class="on" title="${esc(snap.campaign.name)}">${esc(snap.campaign.name.toUpperCase())}</span>`
     + `<span>JOIN CODE <b class="on">${esc(snap.campaign.joinCode)}</b></span>${phones}`
     + '<span class="r"></span><button data-act="joinqr">JOIN QR</button><button data-act="gaps">WHAT IS MISSING</button><button data-act="editor">STORY FILE</button><button data-act="lobby">CAMPAIGNS</button>';
@@ -1915,7 +1917,7 @@ async function openJoinQr() {
       + `<div style="text-align:center">JOIN CODE <b class="inv">${esc(snap.campaign.joinCode)}</b></div>`
       + '<div class="sub" style="margin-top:6px;text-align:center">Point a phone\'s camera at this code to join.</div>';
   }
-  overlay.innerHTML = '<div class="dim middle"><div class="panel"><div class="tb"><i></i><span>JOIN BY QR</span></div><div class="wb">'
+  overlay.innerHTML = '<div class="dim middle"><div class="panel wide"><div class="tb"><i></i><span>JOIN BY QR</span></div><div class="wb">'
     + inner
     + '<div class="row" style="margin-top:8px"><span class="grow"></span><button class="quiet" data-act="closeeditor">CLOSE</button></div>'
     + '</div></div></div>';

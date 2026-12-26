@@ -15,7 +15,8 @@ Keeper's request.
 The phone view reads `?code=`, removes it from the address bar, fills in the join code and looks
 the campaign up. A phone that already remembers an investigator goes to that investigator's
 sheet and ignores the code, even when the code is for another campaign. To switch, the player
-uses USE ANOTHER INVESTIGATOR ON THIS PHONE and scans again.
+uses USE ANOTHER INVESTIGATOR ON THIS PHONE and scans again. If the remembered investigator no
+longer exists, the phone lands on an empty join screen and the player scans again.
 
 When the server listens on this computer only, the panel says that phones cannot connect and
 shows no code.
