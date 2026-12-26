@@ -3,7 +3,7 @@
  *
  * Contents: the base rules, windows, buttons and fields, the phone layout, the sheet's
  * parts, the overlay panel, the Keeper's desktop layout, the story map's tabs and marks, the
- * five senses of a stage, and the Keeper's notes.
+ * five senses of a stage, the Keeper's notes, the sound channels, and the scene button.
  */
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -235,3 +235,42 @@ body.desk { min-height: 100vh; background: repeating-conic-gradient(var(--paper)
 .notepic { display: block; max-width: 100%; max-height: 72vh; margin: 0 auto; }
 .kn { margin: 0 0 7px; line-height: 1.4; }
 .kn.head { margin-top: 10px; text-transform: uppercase; letter-spacing: .06em; border-bottom: 1px dotted var(--paper); }
+
+/* The sound channels, on the Keeper's desktop */
+#players .tb { cursor: pointer; }
+.chan { border-bottom: 1px dotted var(--paper); padding: 7px 0; }
+.chan:first-child { padding-top: 0; }
+.chan:last-child { border-bottom: 0; padding-bottom: 0; }
+.chan .row + .row { margin-top: 5px; }
+.chan .inv { flex: none; width: 74px; text-align: center; font-size: 12px; letter-spacing: .06em; }
+.chan.idle .inv { background: none; color: var(--paper); outline: 1px dashed var(--paper); outline-offset: -1px; }
+.chan .now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chan.idle .now { font-size: 11px; letter-spacing: .06em; }
+.chan .stop { flex: none; font-size: 11px; padding: 3px 7px; }
+.chan .small { flex: none; width: 74px; text-align: center; }
+.chan .level { flex: none; width: 40px; text-align: right; }
+.chan .trouble { margin-top: 5px; border: 1px dashed var(--paper); padding: 2px 6px; }
+.chan .trouble:empty { display: none; }
+.chan .leaving, .chan .bare { height: 0; margin: 0; padding: 0; border: 0; overflow: hidden; }
+#players.folded .wb { display: block; height: 0; padding: 0; overflow: hidden; visibility: hidden; }
+.fader { -webkit-appearance: none; appearance: none; height: 18px; padding: 0; border: 0; background: none; cursor: pointer; }
+.fader:focus { box-shadow: none; }
+.fader:focus-visible { outline: 1px dashed var(--paper); outline-offset: 1px; }
+.fader::-webkit-slider-runnable-track {
+  height: 10px; border: 1px solid var(--paper);
+  background: linear-gradient(var(--paper), var(--paper)) 0 0 / var(--level, 0%) 100% no-repeat,
+    repeating-linear-gradient(90deg, var(--paper) 0 1px, var(--ink) 1px 5%);
+}
+.fader::-webkit-slider-thumb { -webkit-appearance: none; width: 11px; height: 18px; margin-top: -5px; background: var(--ink); border: 1px solid var(--paper); box-shadow: inset 0 0 0 2px var(--ink), inset 0 0 0 9px var(--paper); }
+.fader::-moz-range-track {
+  height: 8px; border: 1px solid var(--paper);
+  background: linear-gradient(var(--paper), var(--paper)) 0 0 / var(--level, 0%) 100% no-repeat,
+    repeating-linear-gradient(90deg, var(--paper) 0 1px, var(--ink) 1px 5%);
+}
+.fader::-moz-range-thumb { width: 9px; height: 16px; background: var(--ink); border: 1px solid var(--paper); border-radius: 0; box-shadow: inset 0 0 0 2px var(--ink), inset 0 0 0 9px var(--paper); }
+
+/* The scene button, on the Keeper's desktop */
+.scene { margin: 13px 3px 0; gap: 12px; }
+.scene .on { background: var(--paper); color: var(--ink); }
+.sceneplan { margin: 9px 0 0; line-height: 1.7; }
+.sceneplan .miss { border: 1px dashed var(--paper); padding: 0 5px; }

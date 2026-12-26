@@ -7,7 +7,7 @@
 # - story CAMPAIGN FILE: import a story file
 # - load NAME FILE: create a campaign and import a story file into it, in one step
 # - picture CAMPAIGN KIND NAME FILE: file a picture as a character, a location or an item
-# - sound CAMPAIGN KIND NAME [LINK]: make a music or sound slot, or set its link
+# - sound CAMPAIGN KIND NAME [LINK]: make a music, ambience or sound slot, or set its link
 # - gaps CAMPAIGN: list what the campaign is still missing
 # - notes: list the Keeper's notes with their ids
 # - note TITLE [LINK] [TEXT]: keep a note, with a link, some text, or both
@@ -53,7 +53,7 @@ main() {
         -H "content-type: $(picture_type "$4")" --data-binary "@$4"
       ;;
     sound)
-      need 3 "$#" "sound CAMPAIGN music|sound NAME [LINK]"
+      need 3 "$#" "sound CAMPAIGN music|ambience|sound NAME [LINK]"
       local body="{\"name\":\"$(json_text "$3")\""
       [ "$#" -ge 4 ] && body="$body,\"url\":\"$(json_text "$4")\""
       call PUT "/table/campaigns/$1/sounds/$2/$(slug "$3")" -H 'content-type: application/json' \
