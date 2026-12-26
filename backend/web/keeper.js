@@ -64,7 +64,7 @@ const MAX_PICTURE_BYTES = 16 * 1024 * 1024;
 const WINDOWS = ['map', 'table', 'notes', 'node', 'clues', 'senses', 'pictures', 'sounds', 'shown', 'feed', 'clock', 'timeline'];
 
 /** Description: The windows of each of the three columns, top to bottom, until the Keeper moves one. */
-const DEFAULT_LAYOUT = [['node', 'clues', 'pictures'], ['map', 'table', 'notes'], ['clock', 'timeline', 'shown', 'senses', 'sounds', 'feed']];
+const DEFAULT_LAYOUT = [['node', 'clues', 'pictures'], ['map', 'table', 'timeline', 'notes'], ['clock', 'shown', 'senses', 'sounds', 'feed']];
 
 /** Description: The three sound channels, each a sound slot's kind with its name on the screen. */
 const CHANNELS = [['music', 'MUSIC'], ['ambience', 'AMBIENCE'], ['sound', 'EFFECTS']];
