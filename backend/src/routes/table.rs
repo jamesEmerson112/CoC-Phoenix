@@ -45,10 +45,13 @@ struct NewCampaign {
 /// Description: The body of a request to move the table to a node.
 /// Fields:
 /// - `node_id`: the id of the node the table is now in.
+/// - `via`: the action or the timed event that leads there, when it touches the game clock.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SetNode {
     node_id: String,
+    #[serde(default)]
+    via: super::clock::Via,
 }
 
 /// Description: The body of a request to change what the players' phones show.
@@ -341,6 +344,8 @@ async fn keeper_snapshot(
         "sounds": sounds,
         "feed": feed,
         "notes": notes_json(&state.pool).await?,
+        "clock": super::clock::keeper_clock(&state.pool, id).await?,
+        "encounter": super::clock::keeper_encounter(&state.pool, id).await?,
         "phonesCanConnect": state.open_to_network,
         "lanAddress": if state.open_to_network { lan_address() } else { None },
     })))
@@ -499,6 +504,7 @@ async fn set_node(
         return Err(AppError::bad_request("the story has no node with that id"));
     };
 
+    super::clock::before_move(&state.pool, id, &body.node_id, &body.via).await?;
     sqlx::query("UPDATE table_campaigns SET current_node_id = $2 WHERE id = $1")
         .bind(id)
         .bind(&body.node_id)
@@ -1104,6 +1110,8 @@ async fn player_snapshot(State(state): State<AppState>, AppPath(id): AppPath<Uui
         "shownSeq": row.try_get::<i64, _>("shown_seq")?,
         "privateShown": row.try_get::<Option<Value>, _>("private_shown")?,
         "privateShownSeq": row.try_get::<i64, _>("private_shown_seq")?,
+        "clock": super::clock::phone_clock(&state.pool, campaign_id).await?,
+        "encounter": super::clock::phone_encounter(&state.pool, campaign_id, id).await?,
     })))
 }
 
@@ -1390,7 +1398,7 @@ async fn notes_json(pool: &PgPool) -> AppResult<Vec<Value>> {
 /// - `state`: the shared state, which holds the key.
 /// - `headers`: the request headers.
 /// Outputs: nothing on success, or a 401 error.
-fn require_keeper(state: &AppState, headers: &HeaderMap) -> AppResult<()> {
+pub(super) fn require_keeper(state: &AppState, headers: &HeaderMap) -> AppResult<()> {
     let sent = headers
         .get(KEEPER_KEY_HEADER)
         .and_then(|v| v.to_str().ok())
@@ -1426,7 +1434,7 @@ async fn campaign_by_code(pool: &PgPool, code: &str) -> AppResult<(Uuid, String)
 /// - `kind`: a short word for the kind of line.
 /// - `body`: the line as the Keeper reads it.
 /// Outputs: nothing on success.
-async fn add_feed<'e, E>(exec: E, campaign_id: Uuid, kind: &str, body: &str) -> AppResult<()>
+pub(super) async fn add_feed<'e, E>(exec: E, campaign_id: Uuid, kind: &str, body: &str) -> AppResult<()>
 where
     E: sqlx::Executor<'e, Database = sqlx::Postgres>,
 {
@@ -1444,7 +1452,7 @@ where
 /// - `sheet`: the frozen sheet.
 /// - `subject`: the name as the phone or the story wrote it, in any case.
 /// Outputs: the name as the sheet spells it and its value, or `None`.
-fn sheet_value(sheet: &Value, subject: &str) -> Option<(String, i32)> {
+pub(super) fn sheet_value(sheet: &Value, subject: &str) -> Option<(String, i32)> {
     for list in ["skills", "characteristics"] {
         for entry in sheet.get(list).and_then(Value::as_array).into_iter().flatten() {
             let name = entry.get("name").and_then(Value::as_str).unwrap_or("");
@@ -1476,7 +1484,7 @@ fn stat_max(sheet: &Value, field: &str) -> i32 {
 /// Inputs:
 /// - `id`: the campaign id the request named.
 /// Outputs: a function that maps a database error to the API's error type.
-fn not_found_on_missing_campaign(id: Uuid) -> impl Fn(sqlx::Error) -> AppError {
+pub(super) fn not_found_on_missing_campaign(id: Uuid) -> impl Fn(sqlx::Error) -> AppError {
     move |error| match &error {
         sqlx::Error::Database(db) if db.is_foreign_key_violation() => {
             AppError::NotFound(format!("campaign {id}"))

@@ -1,6 +1,7 @@
 //! HTTP surface. No auth in this pass (spec § 10 keeps accounts out of v1 signup).
 
 pub mod characters;
+pub mod clock;
 pub mod content;
 pub mod pages;
 pub mod table;
@@ -26,6 +27,7 @@ pub fn router(state: AppState) -> Router {
         .route("/content/hobbies", get(content::list_hobbies))
         .route("/content/skills", get(content::list_skills))
         .nest("/table", table::router())
+        .nest("/table", clock::router())
         .merge(pages::router())
         .layer(TraceLayer::new_for_http())
         .layer(CorsLayer::permissive())
